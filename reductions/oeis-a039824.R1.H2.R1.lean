@@ -18,7 +18,9 @@ Both children satisfy numerical tests depending only on the two end
 distances. Uniform binomial lower bounds on whole intervals, in the product
 and its reciprocal, imply that for every fixed K there are only finitely
 many rows with an opposite-side collision whose left degree or right-end
-distance is at most K.
+distance is at most K. In every row n ≥ 7, a collision can only occur
+with left degree at least 13 and right-end distance at least 25. A finite
+difference certificate at n=65 proves these exclusions for every later row.
 
 The three-factor estimates and finite certificates reproduce the relevant
 algebra from the companion coefficient reductions. They make this file
@@ -1725,9 +1727,259 @@ theorem bounded_end_comparisons (K : ℕ) : ∀ᶠ n : ℕ in atTop, ∀ i m j :
   · have h := forward_midpoint n (k/2+1) i fits (by omega) (by omega)
     omega
 
+open Finset
+
+lemma pascal_sum_step (d J : ℕ) (f : ℕ → ℕ) :
+    (∑ j ∈ range (J+1),(d+1).choose j*f j)+d.choose J*f (J+1) =
+      (∑ j ∈ range (J+1),d.choose j*f j)+(∑ j ∈ range (J+1),d.choose j*f (j+1)) := by
+  induction J with
+  | zero => simp
+  | succ J ih =>
+    rw [sum_range_succ _ (J+1),sum_range_succ (fun j => d.choose j*f j) (J+1),
+      sum_range_succ (fun j => d.choose j*f (j+1)) (J+1),Nat.choose_succ_succ,Nat.add_mul]
+    simp only [Nat.succ_eq_add_one]
+    omega
+
+/-- A finite difference table at one row determines every later row
+when each first difference sums smaller levels of the preceding row. -/
+lemma binomial_evolution (I : ℕ → Finset ℕ) (actual coeff : ℕ → ℕ → ℕ) (S J : ℕ)
+    (inside : ∀ s, s ≤ S → ∀ i ∈ I s, i ≤ S)
+    (seed : ∀ s, s ≤ S → actual 0 s=coeff s 0)
+    (update : ∀ d s, s ≤ S → actual (d+1) s=actual d s+∑ i ∈ I s,actual d i)
+    (diff : ∀ j s, s ≤ S → coeff s (j+1)=∑ i ∈ I s,coeff i j)
+    (last : ∀ s, s ≤ S → coeff s (J+1)=0)
+    (d s : ℕ) (hs : s ≤ S) : actual d s=∑ j ∈ range (J+1),d.choose j*coeff s j := by
+  induction d generalizing s with
+  | zero =>
+    rw [seed s hs,Finset.sum_eq_single 0]
+    · simp
+    · intro j _ h
+      cases j with
+      | zero => contradiction
+      | succ j => simp
+    · simp
+  | succ d ih =>
+    have pas := pascal_sum_step d J (coeff s)
+    rw [last s hs,mul_zero,add_zero] at pas
+    rw [update _ _ hs,ih s hs,pas]
+    congr 1
+    calc
+      (∑ i ∈ I s,actual d i) = ∑ i ∈ I s,∑ j ∈ range (J+1),d.choose j*coeff i j := by
+        apply sum_congr rfl
+        exact fun i hi => ih i (inside s hs i hi)
+      _ = _ := by
+        rw [sum_comm]
+        apply sum_congr rfl
+        intro j _
+        rw [diff j s hs, mul_sum]
+
+lemma comparison_from_table (d J : ℕ) (f g : ℕ → ℕ)
+    (row : ∀ j, j ≤ J → f j ≤ g j) (strict : f 0 < g 0) :
+    (∑ j ∈ range (J+1),d.choose j*f j) < ∑ j ∈ range (J+1),d.choose j*g j := by
+  apply sum_lt_sum
+  · intro j hj
+    exact Nat.mul_le_mul_left _ (row j (by simpa using hj))
+  · exact ⟨0,by simp,by simpa using strict⟩
+
+lemma read_natural_row (f : ℕ → ℕ) (S s : ℕ) (hs : s ≤ S) :
+    (((List.range (S+1)).map f)[s]?).getD 0 = f s := by
+  have within : s < ((List.range (S+1)).map f).length := by simpa using hs
+  simp [List.getElem?_eq_getElem within]
+
+open Finset Polynomial OMA.S_oeis_a039824
+
+/-- A reciprocal factor is an even interval and a single upper monomial.
+The interval advances a parity-reflection center by n at each multiplication. -/
+theorem reverse_midpoint (n a b : ℕ) (hn : 1 ≤ n) (ab : a ≤ b)
+    (mid : a+b ≤ 2*n.choose 2+1) :
+    (P n).reverse.coeff a ≤ (P n).reverse.coeff b := by
+  let F (i : ℕ) : ℕ[X] := 1+∑ t ∈ range i,X^(2*t+1)
+  let G (i : ℕ) : ℕ[X] := ∑ t ∈ range i,X^(2*t)
+  let V (p : ℕ[X]) (k : ℤ) : ℕ := if k < 0 then 0 else p.coeff k.toNat
+  let W (p : ℤ → ℕ) (d : ℕ) (k : ℤ) := ∑ j ∈ range (d+1),p (k-2*(j:ℤ))
+  let Good (p : ℤ → ℕ) (c : ℤ) := ∀ u v : ℤ, u ≤ v → u%2=v%2 → u+v ≤ 2*c → p u ≤ p v
+  obtain ⟨B,b1,bs⟩ := tail_product_exists F
+  have tail (l : ℕ) (hl : 1 ≤ l) : Good (V (B l).reverse) (l.choose 2) := by
+    induction l,hl using Nat.le_induction with
+    | base =>
+      intro u v uv _ cent
+      rw [b1]
+      have ed : (1:ℕ[X]).reverse=1 := by simp [Polynomial.reverse,reflect_one]
+      rw [ed]
+      norm_num at cent
+      by_cases h : u < 0
+      · simp [V,h]
+      · have h0 : u=0 := by omega
+        have h1 : v=0 := by omega
+        simp [h0,h1]
+    | succ l hl ih =>
+      have split (k : ℤ) : V (B (l+1)).reverse k =
+          W (V (B l).reverse) l k + V (B l).reverse (k-↑(2*l+1:ℕ)) := by
+        rw [bs l hl,reverse_mul_of_domain,reciprocal_factor (F:=F) (G:=G) (fun _ => rfl) (fun _ => rfl),
+          mul_add,extended_add (V:=V) (fun _ _ => rfl),extended_shift (V:=V) (fun _ _ => rfl),
+          geom_window (V:=V) (W:=W) (G:=G) (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ => rfl)]
+      intro u v uv par cent
+      have plus : (l+1).choose 2=l.choose 2+l := by rw [Nat.choose_succ_succ,Nat.choose_one_right,add_comm]
+      rw [plus,Nat.cast_add] at cent
+      rw [split,split]
+      have win := window_weak (W:=W) (fun _ _ _ => rfl) (V (B l).reverse) (l.choose 2)
+        ih l u v uv par cent
+      exact Nat.add_le_add win (ih _ _ (by omega) (by push_cast; omega) (by push_cast; omega))
+  have basic : (1+X:ℕ[X]).reverse=1+X := by
+    simpa [F,G] using reciprocal_factor (F:=F) (G:=G) (fun _ => rfl) (fun _ => rfl) 0
+  have prod := restore_first_factor (F:=F) (fun _ => rfl) b1 bs n hn
+  have reveal (k : ℕ) : (P n).reverse.coeff k=V (B n).reverse k+V (B n).reverse ((k:ℤ)-1) := by
+    have eq : (P n).reverse=(B n).reverse+(B n).reverse*X^1 := by
+      rw [prod,reverse_mul_of_domain,basic]; ring
+    calc
+      _ = V (P n).reverse k := by simp [V]
+      _ = _ := by rw [eq,extended_add (V:=V) (fun _ _ => rfl),extended_shift (V:=V) (fun _ _ => rfl)]; rfl
+  rw [reveal,reveal]
+  exact weak_interleaving _ _ _ _ (tail n hn) ab (by omega)
+
+open Finset Polynomial OMA.S_oeis_a039824
+
+set_option maxHeartbeats 3000000 in
+set_option maxRecDepth 20000 in
+/-- At row 65 the two coefficient comparisons hold in every column of
+their finite-difference tables. The binomial expansion then gives them
+at every later row, including strictness in column zero. -/
+theorem edge_brackets_through_twenty_four (n k : ℕ) (hn : 65 ≤ n) (low : 5 ≤ k) (hi : k ≤ 24) :
+    (P n).coeff (k/2) < (P n).reverse.coeff k ∧
+    (P n).reverse.coeff k < (P n).coeff (k/2+1) := by
+  let forwardSeed : List ℕ := [1, 65, 2080, 43744, 681136, 8388975, 85271424, 737108702, 5541920345,
+    36885612260, 220465768068, 1197513529015, 5970957590141, 27565933009905]
+  let reverseSeed : List ℕ := [1, 1, 64, 65, 2080, 2143, 45759, 47775, 766416, 810094, 10422045,
+    11142639, 119831521, 129485135, 1198002062, 1307367921, 10628566184, 11706018022, 84990869810,
+    94411820029, 620095565361, 694349138503, 4168832443320, 4702867946859, 26035279205941,
+    29574685990495, 152071994849319, 173865057645282]
+  let FC (s : ℕ) := forwardSeed[s]?.getD 0
+  let RC (e s : ℕ) := reverseSeed[2*s+e]?.getD 0
+  let b : ℕ := 2^320
+  let z := ∏ i ∈ range 65,(1+b*((b^(2*(i+1))-1)/(b^2-1)))
+  let val (s : ℕ) := (z >>> (320*s)) % b
+  have packed (s : ℕ) : val s=(P 65).coeff s :=
+    packed_coefficient 65 320 s (by decide +kernel) (by decide +kernel)
+  have check : (∀ s : Fin 14, val s=FC s) ∧
+      (∀ s : Fin 28, val (65^2-s.val)=reverseSeed[s.val]?.getD 0) := by decide +kernel
+  let F (l : ℕ) : ℕ[X] := 1+∑ t ∈ range l,X^(2*t+1)
+  have baseC (s : ℕ) (hs : s ≤ 13) : (P 65).coeff s=FC s :=
+    (packed s).symm.trans (check.1 ⟨s,by omega⟩)
+  have baseR (e s : ℕ) (he : e ≤ 1) (hs : s ≤ 13) : (P 65).reverse.coeff (2*s+e)=RC e s := by
+    rw [coeff_reverse,(OMA.R_oeis_a039824_R1.product_data (factor:=F) (fun _ => rfl) 65).2,
+      revAt_le (by norm_num; omega)]
+    exact (packed _).symm.trans (check.2 ⟨2*s+e,by omega⟩)
+
+  let A (s : ℕ) := (range s).filter (fun j => j%2 ≠ s%2)
+  let B (s : ℕ) := range s
+  let rows (I : ℕ → Finset ℕ) (f : ℕ → ℕ) : ℕ → List ℕ :=
+    Nat.rec ((List.range 14).map f) (fun _ old => (List.range 14).map (fun s =>
+      ∑ j ∈ I s,old[j]?.getD 0))
+  let D (I : ℕ → Finset ℕ) (f : ℕ → ℕ) (s j : ℕ) := ((rows I f j)[s]?).getD 0
+  have seed (I f) (s : ℕ) (hs : s ≤ 13) : D I f s 0=f s := read_natural_row f 13 s hs
+  have step (I f) (j s : ℕ) (hs : s ≤ 13) :
+      D I f s (j+1)=∑ u ∈ I s,D I f u j :=
+    read_natural_row (fun t => ∑ u ∈ I t,D I f u j) 13 s hs
+  have zero (I f) (inside : ∀ s,I s ⊆ range s) (j s : ℕ) (small : s ≤ 13) (lt : s < j) :
+      D I f s j=0 := by
+    induction j generalizing s with
+    | zero => omega
+    | succ j ih =>
+      rw [step _ _ _ _ small]
+      apply sum_eq_zero
+      intro u hu
+      have h := mem_range.mp (inside s hu)
+      exact ih _ (by omega) (by omega)
+  have ia (s : ℕ) : A s ⊆ range s := filter_subset _ _
+  have ib (s : ℕ) : B s ⊆ range s := Subset.rfl
+  have formC (d s : ℕ) (hs : s ≤ 13) :
+      (P (65+d)).coeff s=∑ j ∈ range 14,d.choose j*D A FC s j := by
+    apply binomial_evolution A (fun m v => (P (65+m)).coeff v) (D A FC) 13 13
+    · intro v hv u hu; have h := mem_range.mp (ia v hu); omega
+    · exact fun v hv => (baseC v hv).trans (seed A FC v hv).symm
+    · intro m v hv
+      change (P (65+m+1)).coeff v = _
+      rw [front_step_stable (F:=F) (fun _ => rfl) (65+m) v (by omega)]
+      simp [A,sum_filter]
+    · exact step A FC
+    · exact fun v hv => zero A FC ia 14 v hv (by omega)
+    · exact hs
+  have formR (e : ℕ) (he : e ≤ 1) (d s : ℕ) (hs : s ≤ 13) :
+      (P (65+d)).reverse.coeff (2*s+e)=∑ j ∈ range 14,d.choose j*D B (RC e) s j := by
+    apply binomial_evolution B (fun m v => (P (65+m)).reverse.coeff (2*v+e)) (D B (RC e)) 13 13
+    · intro v hv u hu; have h := mem_range.mp (ib v hu); omega
+    · exact fun v hv => (baseR e v he hv).trans (seed B (RC e) v hv).symm
+    · exact fun m v hv => back_step_stable (F:=F) (fun _ => rfl) (65+m) v e he (by omega)
+    · exact step B (RC e)
+    · exact fun v hv => zero B (RC e) ib 14 v hv (by omega)
+    · exact hs
+  have certificate : ∀ u : Fin 20, let l := u.val+5; let t := l/2; let e := l%2
+      (D A FC t 0 < D B (RC e) t 0 ∧ D B (RC e) t 0 < D A FC (t+1) 0) ∧
+      ∀ j : Fin 14, D A FC t j ≤ D B (RC e) t j ∧ D B (RC e) t j ≤ D A FC (t+1) j := by
+    decide +kernel
+  let t := k/2
+  let e := k%2
+  let u : Fin 20 := ⟨k-5,by omega⟩
+  have cert := certificate u
+  dsimp only at cert
+  rw [show u.val+5=k by dsimp [u]; omega] at cert
+  have lt := comparison_from_table (n-65) 13 (D A FC t) (D B (RC e) t)
+    (fun j hj => (cert.2 ⟨j,by omega⟩).1) cert.1.1
+  have gt := comparison_from_table (n-65) 13 (D B (RC e) t) (D A FC (t+1))
+    (fun j hj => (cert.2 ⟨j,by omega⟩).2) cert.1.2
+  have c := formC (n-65) t (by dsimp [t]; omega)
+  have c' := formC (n-65) (t+1) (by dsimp [t]; omega)
+  have r := formR e (by dsimp [e]; omega) (n-65) t (by dsimp [t]; omega)
+  rw [show 65+(n-65)=n by omega] at c c' r
+  rw [show 2*t+e=k by dsimp [t,e]; omega] at r
+  rw [← c,← r] at lt
+  rw [← c',← r] at gt
+  exact ⟨lt,gt⟩
+
+open Finset Polynomial OMA.S_oeis_a039824
+
+/-- Uniformly in the number of factors, the first thirteen forward
+degrees and the first twenty admissible reflected degrees cannot occur
+in a collision across a maximum. -/
+theorem certified_end_comparisons (n i m j : ℕ) (hn : 7 ≤ n) (im : i < m) (mj : m < j)
+    (last : j ≤ n^2-5) (peak : ∀ v,v ≤ n^2-5 → (P n).coeff v ≤ (P n).coeff m)
+    (near : i ≤ 12 ∨ n^2-j ≤ 24) : (P n).coeff i ≠ (P n).coeff j := by
+  by_cases small : n ≤ 64
+  · have distinct := (OMA.R_oeis_a039824_R1.core_iff n (by omega)).1 (exact_small_values n hn small)
+    intro eq
+    have equal : i=j := distinct ⟨by omega,by omega⟩ ⟨by omega,by omega⟩ eq
+    omega
+  let k := n^2-j
+  let c := (n^2+n+9)/3
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  have region := strip_straddles_peaks n (c+1) 1 m hn (by dsimp [c]; omega) (by rfl)
+    (by decide) (by omega) (by omega) peak
+  let F (v : ℕ) : ℕ[X] := 1+∑ s ∈ range v,X^(2*s+1)
+  have actual : (P n).reverse.coeff k=(P n).coeff j := by
+    rw [coeff_reverse,(OMA.R_oeis_a039824_R1.product_data (factor:=F) (fun _ => rfl) n).2,
+      revAt_le (by dsimp [k]; omega),show n^2-k=j by dsimp [k]; omega]
+  by_cases edge : k ≤ 24
+  · have bracket := edge_brackets_through_twenty_four n k (by omega) (by dsimp [k]; omega) edge
+    rw [actual] at bracket
+    by_cases lo : i ≤ k/2
+    · have h := forward_midpoint n i (k/2) hn lo (by omega)
+      omega
+    · have h := forward_midpoint n (k/2+1) i hn (by omega) (by dsimp [c] at region; omega)
+      omega
+  · have low : i ≤ 12 := by dsimp [k] at edge; omega
+    have front := forward_midpoint n i 12 hn low (by omega)
+    have bracket := (edge_brackets_through_twenty_four n 24 (by omega) (by decide) (by decide)).1
+    change (P n).coeff 12 < (P n).reverse.coeff 24 at bracket
+    have back := reverse_midpoint n 24 k (by omega) (by omega) (by
+      rw [Nat.choose_two_right,show n*(n-1)=n^2-n by simp [Nat.mul_sub,sq]]
+      dsimp [k,c] at *
+      omega)
+    rw [actual] at back
+    exact ne_of_lt (front.trans_lt (bracket.trans_le back))
+
 /-- Comparisons whose reflected right index or joint midpoint lies beyond the proven range. -/
 def H1 : Prop :=
-  ∀ n i m j : ℕ, 65 ≤ n → i < m → m < j → j ≤ n^2-5 →
+  ∀ n i m j : ℕ, 65 ≤ n → 13 ≤ i → 25 ≤ n^2-j → i < m → m < j → j ≤ n^2-5 →
     (∀ t, t ≤ n^2-5 → (P n).coeff t ≤ (P n).coeff m) →
     ((n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)) →
     (∀ s, s ≤ i → (n/2).choose s ≤ (n-1+(n^2-j)).choose (n^2-j)) →
@@ -1736,7 +1988,7 @@ def H1 : Prop :=
 
 /-- For each fixed offset only finitely many rows remain, with shifts 1 through n-2. -/
 def H2 : Prop :=
-  ∀ n k h : ℕ, 65 ≤ n → 5 ≤ k → k ≤ (n^2+n+9)/3+1 → 0 < h → h < n-1 → h < k →
+  ∀ n k h : ℕ, 65 ≤ n → 25 ≤ k → 13 ≤ k-h → k ≤ (n^2+n+9)/3+1 → 0 < h → h < n-1 → h < k →
     (∀ s, 2*s ≤ k → (n/2).choose s ≤ (n-1+(k-h)).choose (k-h)) →
     ¬ ((P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
       (P n).coeff (n^2-k) < (P n).coeff (k/2+1)) →
@@ -1745,14 +1997,14 @@ def H2 : Prop :=
 /-- Both children are necessary. In the strip the peak need not be provided. -/
 theorem converse (parent : OMA.R_oeis_a039824_R1.H2) : H1 ∧ H2 := by
   constructor
-  · exact fun n i m j hn a b c peak _ _ _ => parent n i m j (by omega) a b c peak
-  · intro n k h hn low edge pos _ valid _ _
+  · exact fun n i m j hn _ _ a b c peak _ _ _ => parent n i m j (by omega) a b c peak
+  · intro n k h hn low _ edge pos _ valid _ _
     have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
     obtain ⟨m,hm,maximum⟩ := exists_max_image (Finset.Icc 0 (n^2-5)) (P n).coeff
       ⟨0,by simp⟩
     have hmem := Finset.mem_Icc.mp hm
     have peak (t : ℕ) (ht : t ≤ n^2-5) := maximum t (Finset.mem_Icc.mpr ⟨Nat.zero_le _,ht⟩)
-    have spans := strip_straddles_peaks n k h m (by omega) low edge pos valid.le hmem.2 peak
+    have spans := strip_straddles_peaks n k h m (by omega) (by omega) edge pos valid.le hmem.2 peak
     exact parent n (k-h) m (n^2-k) (by omega) spans.1 spans.2 (by omega) peak
 
 theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
@@ -1762,10 +2014,12 @@ theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
     intro eq
     have same : i=j := distinct ⟨by omega,by omega⟩ ⟨by omega,by omega⟩ eq
     omega
+  by_cases near : i ≤ 12 ∨ n^2-j ≤ 24
+  · exact certified_end_comparisons n i m j (by omega) im mj last peak near
   by_cases outside : (n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)
   · intro collision
     have tests := numerical_necessity n i m j (by omega) im mj last peak collision
-    exact h₁ n i m j (by omega) im mj last peak outside tests.1 tests.2 collision
+    exact h₁ n i m j (by omega) (by omega) (by omega) im mj last peak outside tests.1 tests.2 collision
   intro eq
   obtain ⟨lower,upper⟩ := outer_collision_strip n i j (by omega) last (by omega) (by omega) eq
   have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
@@ -1778,7 +2032,7 @@ theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
     omega
   let k := n^2-j
   let h := k-i
-  apply h₂ n k h (by omega) (by dsimp [k]; omega) (by dsimp [k]; omega)
+  apply h₂ n k h (by omega) (by dsimp [k]; omega) (by dsimp [h,k]; omega) (by dsimp [k]; omega)
     (by dsimp [h,k]; omega) (by dsimp [h,k]; omega) (by dsimp [h,k]; omega)
   · intro s hs
     rw [show k-h=i by dsimp [k,h]; omega]
