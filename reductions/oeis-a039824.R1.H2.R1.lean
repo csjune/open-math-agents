@@ -14,6 +14,11 @@ between the two consecutive forward coefficients at degrees ⌊k/2⌋ and
 ⌊k/2⌋+1. Even jointly over any bounded set of offsets, only finitely many
 rows can fail this test. The other child covers comparisons outside the
 proven reflection range.
+Both children satisfy numerical tests depending only on the two end
+distances. Uniform binomial lower bounds on whole intervals, in the product
+and its reciprocal, imply that for every fixed K there are only finitely
+many rows with an opposite-side collision whose left degree or right-end
+distance is at most K.
 
 The three-factor estimates and finite certificates reproduce the relevant
 algebra from the companion coefficient reductions. They make this file
@@ -1411,16 +1416,328 @@ theorem finite_exceptional_rows (K : ℕ) : Set.Finite {n : ℕ | ∃ k, 5 ≤ k
   by_contra! large
   exact fail (hN n large k (mem_range.mpr (by omega)) low)
 
+open Finset Polynomial OMA.S_oeis_a039824 Filter
+
+lemma convolution_term (p q : ℕ[X]) (a b : ℕ) :
+    p.coeff a*q.coeff b ≤ (p*q).coeff (a+b) := by
+  rw [coeff_mul]
+  exact single_le_sum (fun (z : ℕ × ℕ) (_ : z ∈ antidiagonal (a+b)) =>
+    Nat.zero_le (p.coeff z.1*q.coeff z.2)) (show (a,b) ∈ antidiagonal (a+b) by simp)
+
+lemma power_sum_bound (n k : ℕ) : (∑ s ∈ range (k+1),n^s) ≤ (n+1)^k := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [sum_range_succ,pow_succ (n+1),pow_succ n]
+    have h := Nat.mul_le_mul_right n (Nat.pow_le_pow_left (Nat.le_succ n) k)
+    nlinarith
+
+lemma simplex_sum (n k : ℕ) : (∑ s ∈ range (k+1),(n+s).choose s) = (n+k+1).choose k := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [sum_range_succ,ih,show n+(k+1)+1=(n+k+1)+1 by omega,Nat.choose_succ_succ]
+    rw [← Nat.add_assoc n k 1]
+
+lemma simplex_le_power (n k : ℕ) : (n+k).choose k ≤ (n+1)^k := by
+  induction n generalizing k with
+  | zero => simp
+  | succ n ih =>
+    rw [show n+1+k=n+k+1 by omega,← simplex_sum]
+    exact (sum_le_sum (fun s _ => ih s)).trans (power_sum_bound (n+1) k)
+
+/-- The number of ways to write k as a sum of n+1 nonnegative integers
+bounds the kth coefficient of any product of n+1 zero-one polynomials. -/
+lemma weak_composition_bound {Q F : ℕ → ℕ[X]} (base : ∀ k,(Q 1).coeff k ≤ 1)
+    (step : ∀ n, Q (n+1)=Q n*F n) (unit : ∀ n k, (F n).coeff k ≤ 1)
+    (n k : ℕ) : (Q (n+1)).coeff k ≤ (n+k).choose k := by
+  induction n generalizing k with
+  | zero => simpa using base k
+  | succ n ih =>
+    rw [step (n+1),coeff_mul,Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk,
+      show n+1+k=n+k+1 by omega,← simplex_sum]
+    apply sum_le_sum
+    intro s _
+    simpa using Nat.mul_le_mul (ih s) (unit (n+1) (k-s))
+
+lemma count_dominates_power (k n : ℕ) (lin : 4*(k+2) ≤ n)
+    (large : 4^(k+1)*(k+1).factorial < n) : n^k < (n/2).choose (k+1) := by
+  let s := k+1
+  let a := n/2
+  have scale : n ≤ 4*(a+1-s) := by dsimp [a,s]; omega
+  have powBound := Nat.pow_le_pow_left scale s
+  rw [Nat.mul_pow] at powBound
+  have factorial := Nat.pow_sub_le_descFactorial a s
+  rw [Nat.descFactorial_eq_factorial_mul_choose] at factorial
+  have bound := powBound.trans (Nat.mul_le_mul_left _ factorial)
+  rw [← Nat.mul_assoc] at bound
+  change n^(k+1) ≤ (4^(k+1)*(k+1).factorial)*a.choose (k+1) at bound
+  rw [pow_succ] at bound
+  have pos : 0 < n^k := Nat.pow_pos (by omega)
+  by_contra! bad
+  change a.choose (k+1) ≤ n^k at bad
+  have cmp := Nat.mul_le_mul_left (4^(k+1)*(k+1).factorial) bad
+  have strict := Nat.mul_lt_mul_of_pos_left large pos
+  rw [Nat.mul_comm (n^k) (4^(k+1)*(k+1).factorial)] at strict
+  exact (not_lt_of_ge (bound.trans cmp)) strict
+
+section Counts
+variable {F : ℕ → ℕ[X]} (ff : ∀ n, F n = 1+∑ s ∈ range n,X^(2*s+1))
+include ff
+
+lemma ends_simplex_bound (n k : ℕ) (hn : 1 ≤ n) :
+    (P n).coeff k ≤ (n-1+k).choose k ∧ (P n).reverse.coeff k ≤ (n-1+k).choose k := by
+  have unit (i j : ℕ) : (F i).coeff j ≤ 1 := by
+    rw [OMA.R_oeis_a039824_R1.factor_coeff ff]; split_ifs <;> omega
+  obtain ⟨m,rfl⟩ : ∃ m,n=m+1 := ⟨n-1,by omega⟩
+  have first : P 1=F 1 := by simp [P,ff]
+  constructor
+  · exact weak_composition_bound (F:=fun i => F (i+1)) (fun j => first ▸ unit 1 j)
+      (OMA.R_oeis_a039824_R1.product_step ff) (fun _ _ => unit _ _) m k
+  · apply weak_composition_bound (Q:=fun i => (P i).reverse) (F:=fun i => (F (i+1)).reverse)
+    · intro j; rw [first,coeff_reverse]; exact unit _ _
+    · exact OMA.R_oeis_a039824_R1.reverse_product ff
+    · intro i j; rw [coeff_reverse]; exact unit _ _
+
+lemma binomial_front (n k : ℕ) : n.choose k ≤ (P n).coeff k := by
+  induction n generalizing k with
+  | zero => cases k <;> simp [P]
+  | succ n ih =>
+    cases k with
+    | zero => simp [OMA.R_oeis_a039824_R1.product_zero ff]
+    | succ k =>
+      have term := OMA.R_oeis_a039824_R1.two_terms (P n) (F (n+1)) k 1 (k+1) 0
+        (by omega) (by omega)
+      have one : (F (n+1)).coeff 1=1 := by simp [OMA.R_oeis_a039824_R1.factor_coeff ff]
+      rw [one,OMA.R_oeis_a039824_R1.factor_zero ff] at term
+      simp only [mul_one] at term
+      rw [OMA.R_oeis_a039824_R1.product_step ff,Nat.choose_succ_succ]
+      have a := ih k
+      have b := ih (k+1)
+      exact (Nat.add_le_add a b).trans term
+
+lemma binomial_back (n s e : ℕ) (he : e ≤ 1) :
+    n.choose s ≤ (P (n+1)).reverse.coeff (2*s+e) := by
+  have first : P 1=1+X := by simp [P]
+  have both (i : ℕ) : (F (i+2)).reverse.coeff 0=1 ∧ (F (i+2)).reverse.coeff 2=1 := by
+    constructor <;> rw [coeff_reverse,(OMA.R_oeis_a039824_R1.factor_data ff _).2,revAt_le (by omega),
+      OMA.R_oeis_a039824_R1.factor_coeff ff] <;> split_ifs <;> omega
+  induction n generalizing s with
+  | zero =>
+    cases s with
+    | zero =>
+      interval_cases e <;>
+        rw [coeff_reverse,(OMA.R_oeis_a039824_R1.product_data ff 1).2,revAt_le (by decide)] <;>
+        norm_num [first,coeff_add,coeff_one,coeff_X]
+    | succ s => simp
+  | succ n ih =>
+    rw [OMA.R_oeis_a039824_R1.reverse_product ff]
+    cases s with
+    | zero =>
+      have lo := ih 0
+      have term := convolution_term (P (n+1)).reverse (F (n+2)).reverse e 0
+      simpa [(both n).1] using (show 1 ≤ ((P (n+1)).reverse*(F (n+2)).reverse).coeff (e+0) by
+        simp only [Nat.choose_zero_right,Nat.mul_zero,zero_add] at lo
+        rw [(both n).1,mul_one] at term
+        exact lo.trans term)
+    | succ s =>
+      have t := OMA.R_oeis_a039824_R1.two_terms (P (n+1)).reverse (F (n+2)).reverse
+        (2*s+e) 2 (2*(s+1)+e) 0 (by omega) (by omega)
+      rw [(both n).1,(both n).2,mul_one,mul_one,show 2*s+e+2=2*(s+1)+e by omega] at t
+      rw [Nat.choose_succ_succ]
+      have a := ih s
+      have b := ih (s+1)
+      exact (Nat.add_le_add a b).trans t
+
+end Counts
+
+open Finset Polynomial OMA.S_oeis_a039824 Filter
+
+/-- If every gap in the support of the new factor has length at most one,
+a lower bound on two or more consecutive degrees propagates over its full width. -/
+lemma extend_coefficient_interval (p q : ℕ[X]) (a b D M : ℕ) (width : a < b)
+    (block : ∀ i, a ≤ i → i ≤ b → M ≤ p.coeff i)
+    (zero : q.coeff 0=1)
+    (cover : ∀ v, 0 < v → v ≤ D → ∃ u, v ≤ u ∧ u ≤ v+1 ∧ q.coeff u=1)
+    (i : ℕ) (left : a ≤ i) (right : i ≤ b+D) : M ≤ (p*q).coeff i := by
+  by_cases hi : i ≤ b
+  · have h := convolution_term p q i 0
+    simpa [zero] using (block i left hi).trans (by simpa [zero] using h :
+      p.coeff i ≤ (p*q).coeff i)
+  · obtain ⟨u,vlo,vhi,unit⟩ := cover (i-b) (by omega) (by omega)
+    have inside := block (i-u) (by omega) (by omega)
+    have h := convolution_term p q (i-u) u
+    rw [unit,mul_one,show i-u+u=i by omega] at h
+    exact inside.trans h
+
+lemma propagate_block {Q F : ℕ → ℕ[X]} (step : ∀ n,Q (n+1)=Q n*F n)
+    (zero : ∀ n,(F n).coeff 0=1)
+    (cover : ∀ n v, 0 < v → v ≤ 2*n+1 → ∃ u, v ≤ u ∧ u ≤ v+1 ∧ (F n).coeff u=1)
+    (a s M : ℕ) (seed : M ≤ (Q a).coeff s ∧ M ≤ (Q a).coeff (s+1))
+    (n : ℕ) (hn : a ≤ n) : ∀ i, s ≤ i → i+a^2 ≤ n^2+s+1 → M ≤ (Q n).coeff i := by
+  induction n,hn using Nat.le_induction with
+  | base =>
+    intro i lo hi
+    rcases (show i=s ∨ i=s+1 by omega) with rfl | rfl
+    · exact seed.1
+    · exact seed.2
+  | succ n hn ih =>
+    intro i lo hi
+    let b := n^2+s+1-a^2
+    have sq : a^2 ≤ n^2 := Nat.pow_le_pow_left hn 2
+    have wide : s < b := by dsimp [b]; omega
+    rw [step]
+    apply extend_coefficient_interval _ _ s b (2*n+1) M wide
+      (fun j l r => ih j l (by dsimp [b] at r; omega)) (zero n) (cover n) i lo
+    rw [show (n+1)^2=n^2+(2*n+1) by ring] at hi
+    dsimp [b]
+    omega
+
+section FactorSupport
+variable {F : ℕ → ℕ[X]} (ff : ∀ n, F n=1+∑ u ∈ range n,X^(2*u+1))
+include ff
+
+lemma factor_no_long_gaps (n v : ℕ) (pos : 0 < v) (high : v ≤ 2*n+1) :
+    (∃ u, v ≤ u ∧ u ≤ v+1 ∧ (F (n+1)).coeff u=1) ∧
+    (∃ u, v ≤ u ∧ u ≤ v+1 ∧ (F (n+1)).reverse.coeff u=1) := by
+  have odd (i : ℕ) (hi : 0 < i) (end' : i ≤ 2*n+1) (parity : i%2=1) :
+      (F (n+1)).coeff i=1 := by
+    rw [OMA.R_oeis_a039824_R1.factor_coeff ff]; split_ifs <;> omega
+  constructor
+  · by_cases same : v%2=1
+    · exact ⟨v,by omega,by omega,odd _ pos high same⟩
+    · exact ⟨v+1,by omega,by omega,odd _ (by omega) (by omega) (by omega)⟩
+  · by_cases top : v=2*n+1
+    · refine ⟨v,by omega,by omega,?_⟩
+      rw [coeff_reverse,(OMA.R_oeis_a039824_R1.factor_data ff _).2,revAt_le (by omega),
+        show 2*(n+1)-1-v=0 by omega,OMA.R_oeis_a039824_R1.factor_zero ff]
+    · obtain ⟨u,l,h,ev,within⟩ : ∃ u, v ≤ u ∧ u ≤ v+1 ∧ u%2=0 ∧ u ≤ 2*n := by
+        by_cases even : v%2=0
+        · exact ⟨v,by omega,by omega,even,by omega⟩
+        · exact ⟨v+1,by omega,by omega,by omega,by omega⟩
+      refine ⟨u,l,h,?_⟩
+      rw [coeff_reverse,(OMA.R_oeis_a039824_R1.factor_data ff _).2,revAt_le (by omega)]
+      exact odd _ (by omega) (by omega) (by omega)
+
+/-- Quantitative floors for an entire interval of the product and its reciprocal. -/
+theorem bulk_binomial_bounds (n a s i : ℕ) (hn : a+1 ≤ n) :
+    (s ≤ i → i+(a+1)^2 ≤ n^2+s+1 → a.choose s ≤ (P n).coeff i) ∧
+    (2*s ≤ i → i+(a+1)^2 ≤ n^2+2*s+1 → a.choose s ≤ (P n).reverse.coeff i) := by
+  constructor
+  · have seed : a.choose s ≤ (P (a+1)).coeff s ∧ a.choose s ≤ (P (a+1)).coeff (s+1) := by
+      refine ⟨(Nat.choose_le_succ a s).trans (binomial_front ff _ _),?_⟩
+      apply le_trans _ (binomial_front ff (a+1) (s+1))
+      rw [Nat.choose_succ_succ]; omega
+    apply propagate_block (F:=fun v => F (v+1)) (OMA.R_oeis_a039824_R1.product_step ff)
+      (fun v => OMA.R_oeis_a039824_R1.factor_zero ff (v+1)) (fun v j h b => (factor_no_long_gaps ff v j h b).1)
+      _ _ _ seed n hn i
+  · have base (v : ℕ) : (F (v+1)).reverse.coeff 0=1 := by
+      rw [coeff_reverse,(OMA.R_oeis_a039824_R1.factor_data ff _).2,revAt_le (by omega),
+        Nat.sub_zero,OMA.R_oeis_a039824_R1.factor_coeff ff]
+      split_ifs <;> omega
+    have seed : a.choose s ≤ (P (a+1)).reverse.coeff (2*s) ∧
+        a.choose s ≤ (P (a+1)).reverse.coeff (2*s+1) :=
+      ⟨by simpa using binomial_back ff a s 0 (by decide),binomial_back ff a s 1 (by decide)⟩
+    apply propagate_block (Q:=fun v => (P v).reverse) (F:=fun v => (F (v+1)).reverse)
+      (OMA.R_oeis_a039824_R1.reverse_product ff) base (fun v j h b => (factor_no_long_gaps ff v j h b).2)
+      _ _ _ seed n hn i
+
+end FactorSupport
+
+open Finset Polynomial OMA.S_oeis_a039824 Filter
+
+lemma half_square (n : ℕ) : (n/2+1)^2 ≤ (n^2+n+9)/3 := by
+  let a := n/2
+  have lim : 2*a ≤ n := by dsimp [a]; omega
+  have bound := Nat.pow_le_pow_left lim 2
+  have small : 4*a ≤ a^2+4 := by
+    zify
+    nlinarith [sq_nonneg ((a:ℤ)-2)]
+  have num : 3*(a+1)^2 ≤ n^2+n+9 := by nlinarith
+  change (a+1)^2 ≤ (n^2+n+9)/3
+  omega
+
+/-- Across any maximum, a collision imposes numerical restrictions on both
+end distances. These tests use only n and the degrees. -/
+theorem numerical_necessity (n i m j : ℕ) (hn : 7 ≤ n) (im : i < m) (mj : m < j)
+    (last : j ≤ n^2-5) (peak : ∀ z,z ≤ n^2-5 → (P n).coeff z ≤ (P n).coeff m)
+    (collision : (P n).coeff i=(P n).coeff j) :
+    (∀ s, s ≤ i → (n/2).choose s ≤ (n-1+(n^2-j)).choose (n^2-j)) ∧
+    (∀ s, 2*s ≤ n^2-j → (n/2).choose s ≤ (n-1+i).choose i) := by
+  let F (v : ℕ) : ℕ[X] := 1+∑ s ∈ range v,X^(2*s+1)
+  let c := (n^2+n+9)/3
+  have top := strip_straddles_peaks n (c+1) 1 m hn (by dsimp [c]; omega) (by rfl)
+    (by decide) (by omega) (by omega) peak
+  have room : (n/2+1)^2 ≤ c := half_square n
+  have fits : n/2+1 ≤ n := by omega
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  have rev : (P n).reverse.coeff (n^2-j)=(P n).coeff j := by
+    rw [coeff_reverse,(OMA.R_oeis_a039824_R1.product_data (factor:=F) (fun _ => rfl) n).2,
+      revAt_le (by omega),show n^2-(n^2-j)=j by omega]
+  constructor
+  · intro s hs
+    have floor := (bulk_binomial_bounds (F:=F) (fun _ => rfl) n (n/2) s i fits).1 hs (by omega)
+    have ceil := (ends_simplex_bound (F:=F) (fun _ => rfl) n (n^2-j) (by omega)).2
+    rw [rev,← collision] at ceil
+    exact floor.trans ceil
+  · intro s hs
+    have floor := (bulk_binomial_bounds (F:=F) (fun _ => rfl) n (n/2) s (n^2-j) fits).2 hs (by omega)
+    rw [rev,← collision] at floor
+    exact floor.trans (ends_simplex_bound (F:=F) (fun _ => rfl) n i (by omega)).1
+
+/-- With either end distance bounded, eventually no opposite-side collision
+occurs anywhere across any global maximum in the registered interval. -/
+theorem bounded_end_comparisons (K : ℕ) : ∀ᶠ n : ℕ in atTop, ∀ i m j : ℕ,
+    i < m → m < j → j ≤ n^2-5 →
+    (∀ v,v ≤ n^2-5 → (P n).coeff v ≤ (P n).coeff m) →
+    (i ≤ K ∨ n^2-j ≤ K) → (P n).coeff i ≠ (P n).coeff j := by
+  have together : ∀ᶠ n : ℕ in atTop, ∀ k ∈ range (2*(K+1)+1), 5 ≤ k →
+      (P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+      (P n).coeff (n^2-k) < (P n).coeff (k/2+1) := by
+    apply (eventually_all_finset _).mpr
+    intro k _
+    by_cases hk : 5 ≤ k
+    · exact (fixed_edge_sandwich k hk).mono fun _ h _ => h
+    · exact Eventually.of_forall fun _ h => (hk h).elim
+  filter_upwards [together,eventually_ge_atTop (4*(K+2)+4^(K+1)*(K+1).factorial+7)] with n cert large
+  intro i m j im mj last peak near collision
+  let k := n^2-j
+  have fits : 7 ≤ n := by omega
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n fits
+  have constraints := numerical_necessity n i m j fits im mj last peak collision
+  have count := count_dominates_power K n (by omega) (by omega)
+  have co (d : ℕ) : (n-1+d).choose d ≤ n^d := by
+    simpa [Nat.sub_add_cancel (show 1 ≤ n by omega)] using simplex_le_power (n-1) d
+  by_cases front : K+1 ≤ i
+  · have bound : k ≤ K := by dsimp [k]; omega
+    have low := constraints.1 (K+1) front
+    have high := Nat.pow_le_pow_right (show 0 < n by omega) bound
+    exact (not_le_of_gt count) (low.trans ((co k).trans high))
+  by_cases back : 2*(K+1) ≤ k
+  · have low := constraints.2 (K+1) back
+    have high := Nat.pow_le_pow_right (show 0 < n by omega) (show i ≤ K by omega)
+    exact (not_le_of_gt count) (low.trans ((co i).trans high))
+  have validate := cert k (mem_range.mpr (by omega)) (by dsimp [k]; omega)
+  rw [show n^2-k=j by dsimp [k]; omega] at validate
+  by_cases lo : i ≤ k/2
+  · have h := forward_midpoint n i (k/2) fits lo (by omega)
+    omega
+  · have h := forward_midpoint n (k/2+1) i fits (by omega) (by omega)
+    omega
+
 /-- Comparisons whose reflected right index or joint midpoint lies beyond the proven range. -/
 def H1 : Prop :=
   ∀ n i m j : ℕ, 65 ≤ n → i < m → m < j → j ≤ n^2-5 →
     (∀ t, t ≤ n^2-5 → (P n).coeff t ≤ (P n).coeff m) →
     ((n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)) →
+    (∀ s, s ≤ i → (n/2).choose s ≤ (n-1+(n^2-j)).choose (n^2-j)) →
+    (∀ s, 2*s ≤ n^2-j → (n/2).choose s ≤ (n-1+i).choose i) →
     (P n).coeff i ≠ (P n).coeff j
 
 /-- For each fixed offset only finitely many rows remain, with shifts 1 through n-2. -/
 def H2 : Prop :=
   ∀ n k h : ℕ, 65 ≤ n → 5 ≤ k → k ≤ (n^2+n+9)/3+1 → 0 < h → h < n-1 → h < k →
+    (∀ s, 2*s ≤ k → (n/2).choose s ≤ (n-1+(k-h)).choose (k-h)) →
     ¬ ((P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
       (P n).coeff (n^2-k) < (P n).coeff (k/2+1)) →
     (P n).coeff (k-h) ≠ (P n).coeff (n^2-k)
@@ -1428,8 +1745,8 @@ def H2 : Prop :=
 /-- Both children are necessary. In the strip the peak need not be provided. -/
 theorem converse (parent : OMA.R_oeis_a039824_R1.H2) : H1 ∧ H2 := by
   constructor
-  · exact fun n i m j hn a b c peak _ => parent n i m j (by omega) a b c peak
-  · intro n k h hn low edge pos _ valid _
+  · exact fun n i m j hn a b c peak _ _ _ => parent n i m j (by omega) a b c peak
+  · intro n k h hn low edge pos _ valid _ _
     have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
     obtain ⟨m,hm,maximum⟩ := exists_max_image (Finset.Icc 0 (n^2-5)) (P n).coeff
       ⟨0,by simp⟩
@@ -1446,7 +1763,9 @@ theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
     have same : i=j := distinct ⟨by omega,by omega⟩ ⟨by omega,by omega⟩ eq
     omega
   by_cases outside : (n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)
-  · exact h₁ n i m j (by omega) im mj last peak outside
+  · intro collision
+    have tests := numerical_necessity n i m j (by omega) im mj last peak collision
+    exact h₁ n i m j (by omega) im mj last peak outside tests.1 tests.2 collision
   intro eq
   obtain ⟨lower,upper⟩ := outer_collision_strip n i j (by omega) last (by omega) (by omega) eq
   have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
@@ -1461,6 +1780,9 @@ theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
   let h := k-i
   apply h₂ n k h (by omega) (by dsimp [k]; omega) (by dsimp [k]; omega)
     (by dsimp [h,k]; omega) (by dsimp [h,k]; omega) (by dsimp [h,k]; omega)
+  · intro s hs
+    rw [show k-h=i by dsimp [k,h]; omega]
+    exact (numerical_necessity n i m j (by omega) im mj last peak eq).2 s hs
   · intro bracket
     exact bracket_excludes n k i (by omega)
       (by dsimp [k]; omega) (by dsimp [k]; omega) bracket (by dsimp [k]; rwa [show n^2-(n^2-j)=j by omega])
