@@ -9,7 +9,11 @@ factor 1+X is removed, the parity reflection estimates for their coefficients
 give c(k-(n-1)) < c(D-k) < c(k) on the outer range, with the left inequality
 for k ≥ n-1. Consequently an outer collision has D-(n-1) < i+j < D.
 The surviving outer problem uses just a degree and a shift from 1 to n-2.
-The other child covers comparisons outside the proven reflection range.
+For each fixed offset k ≥ 5 the reflected coefficient eventually lies strictly
+between the two consecutive forward coefficients at degrees ⌊k/2⌋ and
+⌊k/2⌋+1. Even jointly over any bounded set of offsets, only finitely many
+rows can fail this test. The other child covers comparisons outside the
+proven reflection range.
 
 The three-factor estimates and finite certificates reproduce the relevant
 algebra from the companion coefficient reductions. They make this file
@@ -1143,6 +1147,270 @@ lemma strip_straddles_peaks (n k h m : ℕ) (hn : 7 ≤ n) (low : 5 ≤ k) (edge
     have largest := peak (n^2-m) (by omega)
     omega
 
+open Finset Polynomial OMA.S_oeis_a039824 Filter
+
+lemma parity_sum (f : ℕ → ℕ) (t e : ℕ) (he : e ≤ 1) :
+    (∑ s ∈ range (2*t+e+1), if s%2=e then f s else 0) =
+      ∑ j ∈ range (t+1), f (2*j+e) := by
+  induction t with
+  | zero => interval_cases e <;> simp [sum_range_succ]
+  | succ t ih =>
+    let a := 2*t+e+1
+    have a0 : a%2 ≠ e := by dsimp [a]; omega
+    have a1 : (a+1)%2 = e := by dsimp [a]; omega
+    rw [show 2*(t+1)+e+1=a+1+1 by dsimp [a]; omega,
+      sum_range_succ _ (a+1),sum_range_succ _ a, if_neg a0,if_pos a1,
+      sum_range_succ (fun j => f (2*j+e)) (t+1)]
+    change (∑ s ∈ range (2*t+e+1), if s%2=e then f s else 0)+0+f (a+1) = _
+    rw [ih,add_zero,show a+1=2*(t+1)+e by dsimp [a]; omega]
+
+section Stable
+variable {F : ℕ → ℕ[X]} (ff : ∀ n, F n = 1+∑ t ∈ range n,X^(2*t+1))
+include ff
+
+lemma front_step_stable (n t : ℕ) (hn : t ≤ n) :
+    (P (n+1)).coeff t = (P n).coeff t +
+      ∑ s ∈ range t, if s%2 ≠ t%2 then (P n).coeff s else 0 := by
+  rw [OMA.R_oeis_a039824_R1.product_step ff, coeff_mul,
+    Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk, sum_range_succ]
+  rw [Nat.sub_self,OMA.R_oeis_a039824_R1.factor_zero ff,mul_one,add_comm]
+  congr 1
+  apply sum_congr rfl
+  intro s hs
+  have h := mem_range.mp hs
+  rw [OMA.R_oeis_a039824_R1.factor_coeff ff]
+  split_ifs <;> first | omega | simp_all
+
+lemma back_step_stable (n t e : ℕ) (he : e ≤ 1) (hn : 2*t+e ≤ n) :
+    (P (n+1)).reverse.coeff (2*t+e) = (P n).reverse.coeff (2*t+e) +
+      ∑ s ∈ range t, (P n).reverse.coeff (2*s+e) := by
+  rw [OMA.R_oeis_a039824_R1.reverse_product ff,coeff_mul,
+    Finset.Nat.sum_antidiagonal_eq_sum_range_succ_mk]
+  have term (s : ℕ) (hs : s ∈ range (2*t+e+1)) :
+      (P n).reverse.coeff s * (F (n+1)).reverse.coeff (2*t+e-s) =
+        if s%2=e then (P n).reverse.coeff s else 0 := by
+    have h := mem_range.mp hs
+    rw [coeff_reverse (F (n+1)),(OMA.R_oeis_a039824_R1.factor_data ff _).2,revAt_le (by omega),
+      OMA.R_oeis_a039824_R1.factor_coeff ff]
+    split_ifs <;> omega
+  rw [sum_congr rfl term,parity_sum _ t e he,sum_range_succ,add_comm]
+
+end Stable
+
+open Finset Filter
+
+/-- An eventual gain of one at each step eventually exceeds any initial deficit. -/
+lemma eventually_strict_of_gain (f g : ℕ → ℕ)
+    (gain : ∀ᶠ n in atTop, f (n+1)+g n+1 ≤ f n+g (n+1)) :
+    ∀ᶠ n in atTop, f n < g n := by
+  obtain ⟨a,step⟩ := eventually_atTop.mp gain
+  have many (k : ℕ) : f (a+k)+g a+k ≤ f a+g (a+k) := by
+    induction k with
+    | zero => simp
+    | succ k ih =>
+      have nxt := step (a+k) (by omega)
+      simp only [← Nat.add_assoc a k 1]
+      omega
+  filter_upwards [eventually_ge_atTop (a+f a+1)] with n hn
+  have h := many (n-a)
+  rw [show a+(n-a)=n by omega] at h
+  omega
+
+section Bounds
+variable {C R : ℕ → ℕ → ℕ}
+variable (front : ∀ t, ∀ᶠ n in atTop, C t (n+1) = C t n +
+  ∑ s ∈ range t, if s%2 ≠ t%2 then C s n else 0)
+variable (back : ∀ t, ∀ᶠ n in atTop, R t (n+1) = R t n + ∑ s ∈ range t,R s n)
+variable (rzero : ∀ᶠ n in atTop, R 0 n=1)
+
+include back rzero in
+lemma reverse_grows (t M : ℕ) (ht : 0 < t) : ∀ᶠ n in atTop, M < R t n := by
+  apply eventually_strict_of_gain (fun _ => M) (R t)
+  filter_upwards [back t,rzero] with n step one
+  have h := single_le_sum (fun (s : ℕ) (_ : s ∈ range t) => Nat.zero_le (R s n))
+    (show 0 ∈ range t from mem_range.mpr ht)
+  rw [one] at h
+  omega
+
+include front back rzero in
+lemma lower_eventually (small : ∀ t, t < 3 → ∀ᶠ n in atTop, C t n ≤ R t n+1) (t : ℕ) :
+    (∀ᶠ n in atTop, C t n ≤ R t n+1) ∧
+    (3 ≤ t → ∀ᶠ n in atTop, C t n < R t n) := by
+  induction t using Nat.strong_induction_on with
+  | h t ih =>
+    by_cases low : t < 3
+    · exact ⟨small t low,fun h => by omega⟩
+    let j := t-2
+    have hj : j ∈ range t := mem_range.mpr (by dsimp [j]; omega)
+    have parity : j%2=t%2 := by dsimp [j]; omega
+    have allSmall : ∀ᶠ n in atTop, ∀ s ∈ range t, C s n ≤ R s n+1 :=
+      (eventually_all_finset _).mpr fun s hs => (ih s (mem_range.mp hs)).1
+    have lt : ∀ᶠ n in atTop, C t n < R t n := by
+      apply eventually_strict_of_gain
+      filter_upwards [front t,back t,allSmall,
+        reverse_grows back rzero j t (by dsimp [j]; omega)] with n cf rb bounds room
+      let w (s : ℕ) := if s%2 ≠ t%2 then C s n else 0
+      have wj : w j=0 := by simp [w,parity]
+      let u := (range t).erase j
+      have each (s : ℕ) (hs : s ∈ u) : w s ≤ R s n+1 := by
+        have b := bounds s (mem_of_mem_erase hs)
+        dsimp [w]; split <;> omega
+      have est : (∑ s ∈ u,w s) ≤ (∑ s ∈ u,R s n)+u.card := by
+        simpa [sum_add_distrib] using sum_le_sum each
+      have size : u.card ≤ t := (card_le_card (erase_subset j (range t))).trans_eq (card_range t)
+      have a := sum_erase_add (range t) w hj
+      have b := sum_erase_add (range t) (fun s => R s n) hj
+      rw [wj,add_zero] at a
+      change (∑ s ∈ u,w s) = ∑ s ∈ range t,w s at a
+      change (∑ s ∈ u,R s n)+R j n = ∑ s ∈ range t,R s n at b
+      change C t (n+1) = C t n + ∑ s ∈ range t,w s at cf
+      omega
+    exact ⟨lt.mono (fun _ h => by omega),fun _ => lt⟩
+
+include front back rzero in
+lemma upper_eventually (cone : ∀ᶠ n in atTop, C 1 n=n) (t M : ℕ) :
+    ∀ᶠ n in atTop, M*(∑ s ∈ range (t+1),R s n) < C (t+1) n := by
+  induction t generalizing M with
+  | zero =>
+    filter_upwards [cone,rzero,eventually_ge_atTop (M+1)] with n hc hr hn
+    simpa [hr,hc] using (show M < n by omega)
+  | succ t ih =>
+    let S (u n : ℕ) := ∑ s ∈ range (u+1),R s n
+    have updates : ∀ᶠ n in atTop, ∀ s ∈ range (t+2),
+        R s (n+1) = R s n + ∑ j ∈ range s,R j n :=
+      (eventually_all_finset _).mpr fun s _ => back s
+    apply eventually_strict_of_gain
+    filter_upwards [front (t+2),updates,ih (M*(t+2))] with n cf recs lower
+    have ss : S (t+1) (n+1) ≤ S (t+1) n + (t+2)*S t n := by
+      have term (s : ℕ) (hs : s ∈ range (t+2)) : R s (n+1) ≤ R s n+S t n := by
+        rw [recs s hs]
+        have hst := mem_range.mp hs
+        exact Nat.add_le_add_left (sum_le_sum_of_subset_of_nonneg
+          (range_mono (show s ≤ t+1 by omega)) (fun _ _ _ => Nat.zero_le _)) _
+      have st := sum_le_sum term
+      simpa [S,sum_add_distrib] using st
+    let w (s : ℕ) := if s%2 ≠ (t+2)%2 then C s n else 0
+    have select := single_le_sum (fun (s : ℕ) (_ : s ∈ range (t+2)) => Nat.zero_le (w s))
+      (show t+1 ∈ range (t+2) from mem_range.mpr (by omega))
+    have p : (t+1)%2 ≠ (t+2)%2 := by omega
+    have val : w (t+1)=C (t+1) n := if_pos p
+    rw [val] at select
+    change C (t+2) (n+1) = C (t+2) n+∑ s ∈ range (t+2),w s at cf
+    have sm := Nat.mul_le_mul_left M ss
+    rw [Nat.mul_add,← Nat.mul_assoc] at sm
+    change M*(t+2)*S t n < C (t+1) n at lower
+    change M*S (t+1) (n+1)+C (t+2) n+1 ≤ M*S (t+1) n+C (t+2) (n+1)
+    omega
+
+end Bounds
+
+open Finset Polynomial OMA.S_oeis_a039824 Filter
+
+/-- Every fixed coefficient at least five places from the high end eventually
+lies strictly between two specified consecutive low-end coefficients. -/
+theorem fixed_edge_sandwich (k : ℕ) (hk : 5 ≤ k) : ∀ᶠ n : ℕ in atTop,
+    (P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+    (P n).coeff (n^2-k) < (P n).coeff (k/2+1) := by
+  let t := k/2
+  let e := k%2
+  have he : e ≤ 1 := by dsimp [e]; omega
+  have split : 2*t+e=k := by dsimp [t,e]; omega
+  let C (s n : ℕ) := (P n).coeff s
+  let R (s n : ℕ) := (P n).reverse.coeff (2*s+e)
+  let F (i : ℕ) : ℕ[X] := 1+∑ s ∈ range i,X^(2*s+1)
+  have cs (s : ℕ) : ∀ᶠ n in atTop, C s (n+1) = C s n +
+      ∑ j ∈ range s, if j%2 ≠ s%2 then C j n else 0 := by
+    filter_upwards [eventually_ge_atTop s] with n hn
+    exact front_step_stable (F:=F) (fun _ => rfl) n s hn
+  have rs (s : ℕ) : ∀ᶠ n in atTop, R s (n+1) = R s n+∑ j ∈ range s,R j n := by
+    filter_upwards [eventually_ge_atTop (2*s+e)] with n hn
+    exact back_step_stable (F:=F) (fun _ => rfl) n s e he hn
+  have frontLow (n : ℕ) : C 0 n=1 ∧ C 1 n=n ∧ C 2 n=n.choose 2 :=
+    ⟨OMA.R_oeis_a039824_R1.product_zero (factor:=F) (fun _ => rfl) n,
+      OMA.R_oeis_a039824_R1.low (factor:=F) (fun _ => rfl) n⟩
+  have backLow (n : ℕ) (hn : 2 ≤ n) : R 0 n=1 ∧
+      R 1 n=(if e=0 then n-1 else n) ∧ (e=0 → R 2 n=n.choose 2) := by
+    obtain ⟨z,o,two,three,four⟩ := OMA.R_oeis_a039824_R1.reverse_low (factor:=F) (fun _ => rfl) n hn
+    by_cases gen : e=0
+    · simp [R,gen,z,two,four]
+    · have gen' : e=1 := by omega
+      simp [R,gen',o,three]
+  have rz : ∀ᶠ n in atTop, R 0 n=1 := (eventually_ge_atTop 2).mono fun n h => (backLow n h).1
+  have oddTwo (odd : e=1) : ∀ᶠ n in atTop, C 2 n < R 2 n := by
+    apply eventually_strict_of_gain
+    filter_upwards [cs 2,rs 2,eventually_ge_atTop 2] with n cf rb hn
+    have h := backLow n hn
+    have c1 := (frontLow n).2.1
+    simp [sum_range_succ] at cf rb
+    simp [odd] at h
+    omega
+  have seeds (s : ℕ) (hs : s < 3) : ∀ᶠ n in atTop, C s n ≤ R s n+1 := by
+    interval_cases s
+    · filter_upwards [rz] with n h
+      have c := (frontLow n).1
+      omega
+    · filter_upwards [eventually_ge_atTop 2] with n hn
+      have h := (backLow n hn).2.1
+      have c := (frontLow n).2.1
+      split at h <;> omega
+    · by_cases even : e=0
+      · filter_upwards [eventually_ge_atTop 2] with n hn
+        have h := (backLow n hn).2.2 even
+        have c := (frontLow n).2.2
+        omega
+      · exact (oddTwo (by omega)).mono fun _ h => by omega
+  have lower : ∀ᶠ n in atTop, C t n < R t n := by
+    by_cases large : 3 ≤ t
+    · exact (lower_eventually cs rs rz seeds t).2 large
+    · have two : t=2 := by omega
+      rw [two]
+      exact oddTwo (by omega)
+  have cone : ∀ᶠ n in atTop, C 1 n=n := Eventually.of_forall fun n => (frontLow n).2.1
+  have upper := upper_eventually cs rs rz cone t 1
+  filter_upwards [lower,upper,eventually_ge_atTop (k+7)] with n lo hi hn
+  have term := single_le_sum (fun (s : ℕ) (_ : s ∈ range (t+1)) => Nat.zero_le (R s n))
+    (show t ∈ range (t+1) from mem_range.mpr (by omega))
+  have less : R t n < C (t+1) n := by omega
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
+  have val : R t n=(P n).coeff (n^2-k) := by
+    dsimp [R]; rw [split,coeff_reverse,(OMA.R_oeis_a039824_R1.product_data (factor:=F)
+      (fun _ => rfl) n).2,revAt_le (by omega)]
+  rw [val] at lo less
+  exact ⟨lo,less⟩
+
+/-- A strict bracket by adjacent low-end coefficients excludes every integral
+degree in the outer comparison range. -/
+theorem bracket_excludes (n k i : ℕ) (hn : 7 ≤ n)
+    (edge : k ≤ (n^2+n+9)/3+1) (idx : i ≤ k)
+    (bracket : (P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+      (P n).coeff (n^2-k) < (P n).coeff (k/2+1)) :
+    (P n).coeff i ≠ (P n).coeff (n^2-k) := by
+  by_cases lo : i ≤ k/2
+  · have h := forward_midpoint n i (k/2) hn lo (by omega)
+    omega
+  · have h := forward_midpoint n (k/2+1) i hn (by omega) (by omega)
+    omega
+
+/-- Even jointly over an arbitrary bounded set of offsets, only finitely many
+rows can fail the adjacent-coefficient test in the second child. -/
+theorem finite_exceptional_rows (K : ℕ) : Set.Finite {n : ℕ | ∃ k, 5 ≤ k ∧ k ≤ K ∧
+    ¬ ((P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+      (P n).coeff (n^2-k) < (P n).coeff (k/2+1))} := by
+  have allEdges : ∀ᶠ n : ℕ in Filter.atTop, ∀ k ∈ range (K+1), 5 ≤ k →
+      (P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+      (P n).coeff (n^2-k) < (P n).coeff (k/2+1) := by
+    apply (Filter.eventually_all_finset _).mpr
+    intro k _
+    by_cases hk : 5 ≤ k
+    · exact (fixed_edge_sandwich k hk).mono fun _ h _ => h
+    · exact Filter.Eventually.of_forall fun _ h => (hk h).elim
+  obtain ⟨N,hN⟩ := Filter.eventually_atTop.mp allEdges
+  apply (Set.finite_Iio N).subset
+  rintro n ⟨k,low,high,fail⟩
+  change n < N
+  by_contra! large
+  exact fail (hN n large k (mem_range.mpr (by omega)) low)
+
 /-- Comparisons whose reflected right index or joint midpoint lies beyond the proven range. -/
 def H1 : Prop :=
   ∀ n i m j : ℕ, 65 ≤ n → i < m → m < j → j ≤ n^2-5 →
@@ -1150,16 +1418,18 @@ def H1 : Prop :=
     ((n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)) →
     (P n).coeff i ≠ (P n).coeff j
 
-/-- Only shifts 1 through n-2 remain in the outer region. -/
+/-- For each fixed offset only finitely many rows remain, with shifts 1 through n-2. -/
 def H2 : Prop :=
   ∀ n k h : ℕ, 65 ≤ n → 5 ≤ k → k ≤ (n^2+n+9)/3+1 → 0 < h → h < n-1 → h < k →
+    ¬ ((P n).coeff (k/2) < (P n).coeff (n^2-k) ∧
+      (P n).coeff (n^2-k) < (P n).coeff (k/2+1)) →
     (P n).coeff (k-h) ≠ (P n).coeff (n^2-k)
 
 /-- Both children are necessary. In the strip the peak need not be provided. -/
 theorem converse (parent : OMA.R_oeis_a039824_R1.H2) : H1 ∧ H2 := by
   constructor
   · exact fun n i m j hn a b c peak _ => parent n i m j (by omega) a b c peak
-  · intro n k h hn low edge pos _ valid
+  · intro n k h hn low edge pos _ valid _
     have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
     obtain ⟨m,hm,maximum⟩ := exists_max_image (Finset.Icc 0 (n^2-5)) (P n).coeff
       ⟨0,by simp⟩
@@ -1191,6 +1461,9 @@ theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
   let h := k-i
   apply h₂ n k h (by omega) (by dsimp [k]; omega) (by dsimp [k]; omega)
     (by dsimp [h,k]; omega) (by dsimp [h,k]; omega) (by dsimp [h,k]; omega)
-  rwa [show k-h=i by dsimp [h,k]; omega,show n^2-k=j by dsimp [k]; omega]
+  · intro bracket
+    exact bracket_excludes n k i (by omega)
+      (by dsimp [k]; omega) (by dsimp [k]; omega) bracket (by dsimp [k]; rwa [show n^2-(n^2-j)=j by omega])
+  · rwa [show k-h=i by dsimp [h,k]; omega,show n^2-k=j by dsimp [k]; omega]
 
 end OMA.R_oeis_a039824_R1_H2_R1
