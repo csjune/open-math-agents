@@ -1,0 +1,1196 @@
+import OMAReductions.R_oeis_a039824_R1
+
+/-!
+# Opposite coefficients of Stephan's product
+
+Let c(k) be the coefficient of degree k and D=n². Taking the reciprocal of
+each factor produces two positive difference recurrences. After the common
+factor 1+X is removed, the parity reflection estimates for their coefficients
+give c(k-(n-1)) < c(D-k) < c(k) on the outer range, with the left inequality
+for k ≥ n-1. Consequently an outer collision has D-(n-1) < i+j < D.
+The surviving outer problem uses just a degree and a shift from 1 to n-2.
+The other child covers comparisons outside the proven reflection range.
+
+The three-factor estimates and finite certificates reproduce the relevant
+algebra from the companion coefficient reductions. They make this file
+independent of any unmerged sibling. Source: https://oeis.org/A039824
+-/
+
+namespace OMA.R_oeis_a039824_R1_H2_R1
+
+open Finset Polynomial OMA.S_oeis_a039824
+
+section Windows
+
+variable {W : (ℤ → ℕ) → ℕ → ℤ → ℕ}
+variable (hw : ∀ p d k, W p d k = ∑ j ∈ range (d+1), p (k-2*(j:ℤ)))
+include hw
+
+lemma window_right (p : ℤ → ℕ) (d : ℕ) (k : ℤ) :
+    W p (d+1) k = W p d k + p (k-2*(d+1:ℕ)) := by
+  simp [hw, sum_range_succ]
+
+lemma window_left (p : ℤ → ℕ) (d : ℕ) (k : ℤ) :
+    W p (d+1) k = W p d (k-2) + p k := by
+  rw [hw, hw, sum_range_succ']
+  simp only [Nat.cast_add, Nat.cast_one, mul_zero, sub_zero, Nat.cast_zero]
+  congr 1
+  apply sum_congr rfl
+  intro j _
+  congr 1
+  ring
+
+/-- Pair entries leaving and entering two translates of a stride-two interval.
+  The second conclusion records which individual strict comparisons survive. -/
+theorem window_comparison (p : ℤ → ℕ) (C : ℤ)
+    (h : ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*C → p a ≤ p b)
+    (d : ℕ) (a b : ℤ) (hab : a ≤ b) (hp : a%2=b%2) (hc : a+b ≤ 2*(C+d)) :
+    W p d a ≤ W p d b ∧
+    (∀ j : ℕ, j ≤ d → a+2*j < b → p (a-2*d+2*j) < p (b-2*j) → W p d a < W p d b) := by
+  induction d generalizing a b with
+  | zero =>
+    simp only [hw, zero_add, sum_range_one, Nat.cast_zero, mul_zero, sub_zero]
+    exact ⟨h a b hab hp (by omega), by intro j hj _ hjp; simpa [show j = 0 by omega] using hjp⟩
+  | succ d ih =>
+    by_cases he : a = b
+    · subst b
+      exact ⟨le_rfl, by intro j hj hlt; omega⟩
+    have hab' : a ≤ b-2 := by omega
+    have hind := ih a (b-2) hab' (by omega) (by omega)
+    have hedge := h (a-2*(d+1:ℕ)) b (by omega) (by omega) (by omega)
+    rw [window_right hw p d a, window_left hw p d b]
+    refine ⟨Nat.add_le_add hind.1 hedge, ?_⟩
+    intro j hj hjb heq
+    cases j with
+    | zero =>
+      exact Nat.add_lt_add_of_le_of_lt hind.1 (by simpa using heq)
+    | succ j =>
+      have e := hind.2 j (by omega) (by omega) (by
+        convert heq using 1 <;> congr 1 <;> push_cast <;> ring)
+      exact Nat.add_lt_add_of_lt_of_le e hedge
+
+end Windows
+
+section PairComparison
+
+variable {W : (ℤ → ℕ) → ℕ → ℤ → ℕ}
+variable (hw : ∀ p d k, W p d k = ∑ j ∈ range (d+1), p (k-2*(j:ℤ)))
+
+include hw in
+lemma window_weak (p : ℤ → ℕ) (C : ℤ)
+    (h : ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*C → p a ≤ p b) (d : ℕ) :
+    ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*(C+d) → W p d a ≤ W p d b :=
+  fun a b h₁ h₂ h₃ => (window_comparison hw p C h d a b h₁ h₂ h₃).1
+
+end PairComparison
+
+section Factors
+
+variable {G F : ℕ → ℕ[X]}
+variable (gg : ∀ n, G n = ∑ j ∈ range n, X^(2*j))
+variable (ff : ∀ n, F n = 1 + ∑ j ∈ range n, X^(2*j+1))
+
+include gg in
+lemma geom_right (n : ℕ) : G (n+1) = G n + X^(2*n) := by
+  simp [gg, sum_range_succ]
+
+include gg in
+lemma geom_left (n : ℕ) : G (n+1) = 1 + X^2 * G n := by
+  rw [gg, gg, sum_range_succ', mul_sum, add_comm]
+  simp only [mul_zero, pow_zero]
+  congr 1
+  apply sum_congr rfl
+  intro i _
+  rw [← pow_add]
+  congr 1
+  omega
+
+include gg in
+lemma geom_double (n : ℕ) : G (2*n) = G n * (1+X^(2*n)) := by
+  rw [show 2*n = n+n by omega, gg, sum_range_add, ← gg, mul_add, mul_one]
+  congr 1
+  rw [gg, sum_mul]
+  apply sum_congr rfl
+  intro j _
+  rw [← pow_add]
+  congr 1
+  omega
+
+include gg ff in
+lemma factor_geom (n : ℕ) : F n = 1+X*G n := by
+  rw [ff, gg, mul_sum]
+  congr 1
+  apply sum_congr rfl
+  intro j _
+  rw [pow_succ, mul_comm]
+
+include gg ff in
+/-- The even part of a pair of factors consists of a full interval and a
+    translated rectangle. The two remaining intervals give its odd part. -/
+theorem pair_intervals (i : ℕ) (hi : 2 ≤ i) :
+    F i * F (i+1) = G (2*i+1) + X*G i + X*G (i+1) + X^4*G (i-1)*G i := by
+  have shape : G (i+1) = (1+X^(2*i)) + X^2*G (i-1) := by
+    rw [geom_right gg i]
+    have e := geom_left gg (i-1)
+    rw [Nat.sub_add_cancel (show 1 ≤ i by omega)] at e
+    rw [e]
+    ring
+  rw [factor_geom gg ff i, factor_geom gg ff (i+1), geom_left gg (2*i), geom_double gg i]
+  rw [shape]
+  ring
+
+end Factors
+
+section Coefficients
+
+variable {V : ℕ[X] → ℤ → ℕ}
+variable (vv : ∀ p k, V p k = if k < 0 then 0 else p.coeff k.toNat)
+variable {W : (ℤ → ℕ) → ℕ → ℤ → ℕ}
+variable (hw : ∀ p d k, W p d k = ∑ j ∈ range (d+1), p (k-2*(j:ℤ)))
+variable {G F : ℕ → ℕ[X]}
+variable (gg : ∀ n, G n = ∑ j ∈ range n, X^(2*j))
+variable (ff : ∀ n, F n = 1 + ∑ j ∈ range n, X^(2*j+1))
+
+include vv in
+lemma extended_add (p q : ℕ[X]) (k : ℤ) : V (p+q) k = V p k + V q k := by
+  by_cases h : k < 0 <;> simp [vv, h]
+
+include vv in
+lemma extended_shift (p : ℕ[X]) (d : ℕ) (k : ℤ) : V (p*X^d) k = V p (k-d) := by
+  rw [vv, vv, coeff_mul_X_pow']
+  split_ifs <;> first | rfl | omega | (congr 1; omega)
+
+include vv hw gg in
+lemma geom_window (p : ℕ[X]) (d : ℕ) : V (p*G (d+1)) = W (V p) d := by
+  funext k
+  induction d with
+  | zero => simp [gg, hw]
+  | succ d ih =>
+    rw [geom_right gg (d+1), mul_add, extended_add vv, ih, extended_shift vv, window_right hw]
+    push_cast
+    rfl
+
+
+end Coefficients
+
+section Seeds
+
+lemma horner_coefficient (l : List ℕ) (k : ℕ) :
+    (l.foldr (fun (c : ℕ) (q : ℕ[X]) => (c : ℕ[X])+X*q) 0).coeff k = l[k]?.getD 0 := by
+  induction l generalizing k with
+  | nil => simp
+  | cons c l ih =>
+    cases k with
+    | zero => simp [coeff_natCast_ite]
+    | succ k => simp [coeff_natCast_ite, coeff_X_mul, ih]
+
+variable {Good : (ℤ → ℕ) → ℤ → Prop}
+variable (hg : ∀ p C, Good p C ↔ ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*C →
+  p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b))
+
+include hg in
+lemma finite_comparison (p : ℤ → ℕ) (c : ℕ) (f : Fin (2*c+1) → ℕ)
+    (hneg : ∀ k, k < 0 → p k = 0) (ht : ∀ i : Fin (2*c+1), p i.val = f i)
+    (hpos : ∀ j : Fin (2*c+1), 2 ≤ j.val → 0 < f j)
+    (test : ∀ i j : Fin (2*c+1), i.val < j.val → i.val%2 = j.val%2 →
+      i.val+j.val ≤ 2*c → f i ≤ f j ∧ (2 ≤ j.val → f i < f j)) : Good p c := by
+  apply (hg _ _).2
+  intro a b hab hp hC
+  by_cases eq : a = b
+  · subst b
+    exact ⟨le_rfl, by omega⟩
+  by_cases hb : b < 0
+  · simp [hneg b hb, hneg a (by omega), show ¬ (2:ℤ) ≤ b by omega]
+  by_cases high : 2*(c:ℤ) < b
+  · simp [hneg a (by omega), show ¬ b ≤ 2*c by omega]
+  let j : Fin (2*c+1) := ⟨b.toNat, by omega⟩
+  have bj : (j.val:ℤ) = b := Int.toNat_of_nonneg (by omega)
+  have ej : p b = f j := bj ▸ ht j
+  by_cases ha : a < 0
+  · rw [hneg a ha, ej]
+    exact ⟨Nat.zero_le _, fun _ h _ => hpos j (by omega)⟩
+  let i : Fin (2*c+1) := ⟨a.toNat, by omega⟩
+  have ai : (i.val:ℤ) = a := Int.toNat_of_nonneg (by omega)
+  have ei : p a = f i := ai ▸ ht i
+  have htst := test i j (by omega) (by omega) (by omega)
+  rw [ei, ej]
+  exact ⟨htst.1, fun _ h _ => htst.2 (by omega)⟩
+
+variable {V : ℕ[X] → ℤ → ℕ}
+variable (vv : ∀ p k, V p k = if k < 0 then 0 else p.coeff k.toNat)
+
+include vv hg in
+lemma seed_forward (p : ℕ[X]) (l : List ℕ) (c : ℕ)
+    (h : p = l.foldr (fun (a : ℕ) (q : ℕ[X]) => (a:ℕ[X])+X*q) 0)
+    (pos : ∀ j : Fin (2*c+1), 2 ≤ j.val → 0 < l[j.val]?.getD 0)
+    (test : ∀ i j : Fin (2*c+1), i.val < j.val → i.val%2 = j.val%2 → i.val+j.val ≤ 2*c →
+      l[i.val]?.getD 0 ≤ l[j.val]?.getD 0 ∧ (2 ≤ j.val → l[i.val]?.getD 0 < l[j.val]?.getD 0)) :
+    Good (V p) c := by
+  apply finite_comparison hg (V p) c (fun i => l[i.val]?.getD 0) _ _ pos test
+  · intro k hk
+    simp [vv, hk]
+  · intro i
+    rw [vv, if_neg (by omega), h, horner_coefficient]
+    rfl
+
+include vv hg in
+lemma seed_backward (p : ℕ[X]) (l : List ℕ) (D c : ℕ) (len : l.length = D+1)
+    (hc : 2*c ≤ D) (h : p = l.foldr (fun (a : ℕ) (q : ℕ[X]) => (a:ℕ[X])+X*q) 0)
+    (pos : ∀ j : Fin (2*c+1), 2 ≤ j.val → 0 < l[D-j.val]?.getD 0)
+    (test : ∀ i j : Fin (2*c+1), i.val < j.val → i.val%2 = j.val%2 → i.val+j.val ≤ 2*c →
+      l[D-i.val]?.getD 0 ≤ l[D-j.val]?.getD 0 ∧
+      (2 ≤ j.val → l[D-i.val]?.getD 0 < l[D-j.val]?.getD 0)) :
+    Good (fun k => V p (D-k)) c := by
+  apply finite_comparison hg _ c (fun i => l[D-i.val]?.getD 0) _ _ pos test
+  · intro k hk
+    rw [vv, if_neg (by omega), h, horner_coefficient, List.getElem?_eq_none (by omega)]
+    rfl
+  · intro i
+    have := i.isLt
+    rw [vv, if_neg (by omega), h, horner_coefficient]
+    congr 2
+    omega
+
+end Seeds
+
+section InitialProducts
+
+variable {V : ℕ[X] → ℤ → ℕ}
+variable (vv : ∀ p k, V p k = if k < 0 then 0 else p.coeff k.toNat)
+variable {Good : (ℤ → ℕ) → ℤ → Prop}
+variable (hg : ∀ p C, Good p C ↔ ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*C →
+  p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b))
+variable {F B : ℕ → ℕ[X]}
+variable (ff : ∀ n, F n = 1 + ∑ j ∈ range n, X^(2*j+1))
+variable (b1 : B 1 = 1) (bs : ∀ n, 1 ≤ n → B (n+1) = B n * F (n+1))
+
+/-- The remaining product after removing the factor `1+X`. -/
+lemma tail_product_exists (F : ℕ → ℕ[X]) : ∃ B : ℕ → ℕ[X], B 1 = 1 ∧
+    ∀ n, 1 ≤ n → B (n+1) = B n * F (n+1) := by
+  refine ⟨fun n => ∏ i ∈ Icc 2 n, F i, by simp, ?_⟩
+  intro n hn
+  exact prod_Icc_succ_top (by omega) F
+
+include ff b1 bs in
+lemma restore_first_factor (n : ℕ) (hn : 1 ≤ n) : P n = (1+X)*B n := by
+  induction n, hn using Nat.le_induction with
+  | base => simp [P, b1]
+  | succ n hn ih => rw [OMA.R_oeis_a039824_R1.product_step ff, bs n hn, ih, mul_assoc]
+
+include vv hg ff b1 bs in
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 12000 in
+lemma seed_7 : Good (V (B 7)) 21 ∧ Good (fun k => V (B 7) (48-k)) 23 := by
+  let l : List ℕ := [1, 6, 15, 26, 45, 71, 101, 144, 191, 248, 315, 382,
+    465, 540, 627, 706, 781, 858, 908, 974, 991, 1036, 1021, 1031,
+    997, 959, 925, 831, 815, 669, 681, 497, 538, 338, 399, 208,
+    275, 114, 174, 54, 99, 21, 49, 6, 20, 1, 6, 0,
+    1]
+  have h : B 7 = l.foldr (fun (c : ℕ) (p : ℕ[X]) => (c:ℕ[X])+X*p) 0 := by
+    rw [bs 6 (by decide), bs 5 (by decide), bs 4 (by decide), bs 3 (by decide), bs 2 (by decide), bs 1 (by decide), b1]
+    norm_num [ff, sum_range_succ, l, List.foldr]
+    ring
+  exact ⟨seed_forward hg vv (B 7) l 21 h (by decide) (by decide),
+    seed_backward hg vv (B 7) l 48 23 (by decide) (by decide) h (by decide) (by decide)⟩
+
+include vv hg ff b1 bs in
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 12000 in
+lemma seed_8 : Good (V (B 8)) 28 ∧ Good (fun k => V (B 8) (63-k)) 31 := by
+  let l : List ℕ := [1, 7, 21, 42, 77, 132, 204, 306, 438, 601, 810, 1050,
+    1342, 1673, 2044, 2466, 2904, 3398, 3883, 4407, 4914, 5415, 5909, 6330,
+    6772, 7064, 7411, 7546, 7750, 7734, 7745, 7616, 7393, 7214, 6734, 6575,
+    5844, 5765, 4821, 4858, 3769, 3927, 2781, 3036, 1927, 2236, 1245, 1560,
+    743, 1023, 404, 624, 196, 349, 82, 175, 28, 76, 7, 27,
+    1, 7, 0, 1]
+  have h : B 8 = l.foldr (fun (c : ℕ) (p : ℕ[X]) => (c:ℕ[X])+X*p) 0 := by
+    rw [bs 7 (by decide), bs 6 (by decide), bs 5 (by decide), bs 4 (by decide), bs 3 (by decide), bs 2 (by decide), bs 1 (by decide), b1]
+    norm_num [ff, sum_range_succ, l, List.foldr]
+    ring
+  exact ⟨seed_forward hg vv (B 8) l 28 h (by decide) (by decide),
+    seed_backward hg vv (B 8) l 63 31 (by decide) (by decide) h (by decide) (by decide)⟩
+
+end InitialProducts
+
+section ReflectedCenter
+
+variable {Good : (ℤ → ℕ) → ℤ → Prop}
+variable (hg : ∀ p C, Good p C ↔ ∀ a b : ℤ, a ≤ b → a%2 = b%2 → a+b ≤ 2*C →
+  p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b))
+
+include hg in
+lemma smaller_center (p : ℤ → ℕ) {a b : ℤ} (h : Good p b) (hle : a ≤ b) : Good p a := by
+  apply (hg _ _).2
+  intro u v huv hp hc
+  have e := (hg _ _).1 h u v huv hp (by omega)
+  exact ⟨e.1, fun h₁ h₂ h₃ => e.2 h₁ h₂ (by omega)⟩
+
+end ReflectedCenter
+
+section FiniteRows
+
+/-- Remove a lower endpoint of the interval and increase the lower bound for
+    the remaining values. Successful termination certifies injectivity. -/
+lemma peel_sound (a : ℕ → ℕ) (T : ℕ → ℕ → ℕ → Bool)
+    (base : ∀ l v, T 0 l v = decide (v ≤ a l))
+    (step : ∀ d l v, T (d+1) l v = if a l < a (l+d+1) then
+        decide (v ≤ a l) && T d (l+1) (a l+1)
+      else decide (v ≤ a (l+d+1)) && T d l (a (l+d+1)+1))
+    (d l v : ℕ) (ok : T d l v = true) :
+    (∀ k ∈ Set.Icc l (l+d), v ≤ a k) ∧ Set.InjOn a (Set.Icc l (l+d)) := by
+  induction d generalizing l v with
+  | zero =>
+    rw [base, decide_eq_true_eq] at ok
+    simpa using ok
+  | succ d ih =>
+    rw [step] at ok
+    split at ok <;> simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
+    · obtain ⟨lower, inj⟩ := ih (l+1) (a l+1) ok.2
+      have rem (k : ℕ) (h : k ∈ Set.Icc l (l+(d+1))) (hne : k ≠ l) : k ∈ Set.Icc (l+1) (l+1+d) :=
+        ⟨by have := h.1; omega, by have := h.2; omega⟩
+      constructor
+      · intro k hk
+        by_cases he : k=l
+        · simpa [he] using ok.1
+        · exact ok.1.trans ((Nat.le_succ _).trans (lower k (rem k hk he)))
+      · intro i hi j hj he
+        by_cases ei : i=l
+        · by_contra hne
+          have := lower j (rem j hj (by omega))
+          subst i
+          omega
+        by_cases ej : j=l
+        · have := lower i (rem i hi ei)
+          subst j
+          omega
+        exact inj (rem i hi ei) (rem j hj ej) he
+    · obtain ⟨lower, inj⟩ := ih l (a (l+d+1)+1) ok.2
+      have rem (k : ℕ) (h : k ∈ Set.Icc l (l+(d+1))) (hne : k ≠ l+d+1) : k ∈ Set.Icc l (l+d) :=
+        ⟨h.1, by have := h.2; omega⟩
+      constructor
+      · intro k hk
+        by_cases he : k=l+d+1
+        · simpa [he] using ok.1
+        · exact ok.1.trans ((Nat.le_succ _).trans (lower k (rem k hk he)))
+      · intro i hi j hj he
+        by_cases ei : i=l+d+1
+        · by_contra hne
+          have := lower j (rem j hj (by omega))
+          rw [ei] at he
+          omega
+        by_cases ej : j=l+d+1
+        · have := lower i (rem i hi ei)
+          rw [ej] at he
+          omega
+        exact inj (rem i hi ei) (rem j hj ej) he
+
+end FiniteRows
+
+/-- With a base exceeding every coefficient, evaluation encodes the coefficient
+    vector without carries. Dividing once by the base evaluates `divX`. -/
+theorem coefficient_digit (b : ℕ) (hb : 0 < b) (k : ℕ) (p : ℕ[X])
+    (bound : ∀ j, p.coeff j < b) : (p.eval b / b^k) % b = p.coeff k := by
+  induction k generalizing p with
+  | zero =>
+    have e := congrArg (fun q : ℕ[X] => q.eval b) (divX_mul_X_add p)
+    simp only [eval_add, eval_mul, eval_X, eval_C] at e
+    rw [pow_zero, Nat.div_one, ← e, Nat.mul_comm (p.divX.eval b) b, Nat.mul_add_mod, Nat.mod_eq_of_lt (bound 0)]
+  | succ k ih =>
+    have e := congrArg (fun q : ℕ[X] => q.eval b) (divX_mul_X_add p)
+    simp only [eval_add, eval_mul, eval_X, eval_C] at e
+    have hd : p.eval b / b = p.divX.eval b := by
+      rw [← e, Nat.mul_comm (p.divX.eval b) b, add_comm, Nat.add_mul_div_left _ _ hb, Nat.div_eq_of_lt (bound 0), zero_add]
+    rw [pow_succ', ← Nat.div_div_eq_div_mul, hd, ih _ (fun j => by rw [coeff_divX]; exact bound _), coeff_divX]
+
+lemma coefficient_le_mass (p : ℕ[X]) (k : ℕ) : p.coeff k ≤ p.eval 1 := by
+  by_cases h : k ≤ p.natDegree
+  · rw [eval_eq_sum_range]
+    simp only [one_pow, mul_one]
+    exact single_le_sum (fun j _ => Nat.zero_le (p.coeff j)) (mem_range.mpr (by omega))
+  · simp [coeff_eq_zero_of_natDegree_lt (by omega : p.natDegree < k)]
+
+lemma total_mass (n : ℕ) : (P n).eval 1 = (n+1).factorial := by
+  induction n with
+  | zero => simp [P]
+  | succ n ih =>
+    rw [OMA.R_oeis_a039824_R1.product_step
+      (factor := fun i => 1 + ∑ j ∈ range i, (X:ℕ[X])^(2*j+1)) (fun _ => rfl), eval_mul, ih,
+      Nat.factorial_succ (n+1)]
+    simp [eval_add, eval_finsetSum, mul_comm, Nat.add_comm]
+
+theorem product_at_base (b n : ℕ) (hb : 2 ≤ b) : (P n).eval b =
+    ∏ i ∈ range n, (1+b*((b^(2*(i+1))-1)/(b^2-1))) := by
+  induction n with
+  | zero => simp [P]
+  | succ n ih =>
+    rw [OMA.R_oeis_a039824_R1.product_step
+      (factor := fun i => 1 + ∑ j ∈ range i, (X:ℕ[X])^(2*j+1)) (fun _ => rfl), eval_mul, ih, prod_range_succ]
+    simp only [eval_add, eval_one, eval_finsetSum, eval_pow, eval_X]
+    congr 2
+    calc
+      (∑ j ∈ range (n+1), b^(2*j+1)) = b*(∑ j ∈ range (n+1), (b^2)^j) := by
+        rw [mul_sum]
+        apply sum_congr rfl
+        intro j _
+        rw [pow_succ, pow_mul, mul_comm]
+      _ = _ := by rw [Nat.geomSum_eq (show 2 ≤ b^2 by nlinarith), ← pow_mul]
+
+/-- Extract any coefficient of the original product directly from a binary
+    shift of its value at `2^w`. -/
+theorem packed_coefficient (n w k : ℕ) (hbase : 2 ≤ 2^w) (hwidth : (n+1).factorial < 2^w) :
+    let b : ℕ := 2^w
+    let z := ∏ i ∈ range n, (1+b*((b^(2*(i+1))-1)/(b^2-1)))
+    (z >>> (w*k)) % b = (P n).coeff k := by
+  dsimp only
+  rw [← product_at_base _ _ hbase, Nat.shiftRight_eq_div_pow, pow_mul]
+  exact coefficient_digit _ (by omega) k _ (fun j =>
+    (coefficient_le_mass (P n) j).trans_lt ((total_mass n).symm ▸ hwidth))
+
+/-- First isolate a small block of binary digits. This bounds the size of
+    intermediate integers when checking a whole row of coefficients. -/
+theorem block_digit (z w s k : ℕ) (hs : 0 < s) :
+    let block := (z >>> (w*s*(k/s))) % 2^(w*s)
+    (block >>> (w*(k%s))) % 2^w = (z >>> (w*k)) % 2^w := by
+  dsimp only
+  simp only [Nat.shiftRight_eq_div_pow]
+  have hr := Nat.mod_lt k hs
+  have power : (2:ℕ)^(w*s) = 2^(w*(k%s)) * 2^(w*(s-k%s)) := by
+    rw [← pow_add, ← Nat.mul_add, Nat.add_sub_of_le hr.le]
+  have dvd : (2:ℕ)^w ∣ 2^(w*(s-k%s)) :=
+    pow_dvd_pow _ (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left w (show 1 ≤ s-k%s by omega))
+  rw [power, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ dvd, Nat.div_div_eq_div_mul, ← pow_add]
+  rw [show w*s*(k/s)+w*(k%s) = w*k by
+    calc w*s*(k/s)+w*(k%s) = w*((k%s)+s*(k/s)) := by ring
+         _ = w*k := by rw [Nat.mod_add_div]]
+
+set_option maxHeartbeats 2000000 in
+set_option maxRecDepth 24000 in
+/-- Check the full distinct-value conjecture, including comparisons across
+    the maximum, for each input in the indicated finite range. -/
+theorem exact_small_values (n : ℕ) (hn : 7 ≤ n) (hmax : n ≤ 64) : a n = n^2-3 := by
+  let b : ℕ := 2^320
+  let z (n : ℕ) := ∏ i ∈ range n, (1+b*((b^(2*(i+1))-1)/(b^2-1)))
+  let val (n k : ℕ) :=
+    let block := ((z n) >>> ((320*16)*(k/16))) % (2^(320*16))
+    (block >>> (320*(k%16))) % b
+  let T (c : ℕ → ℕ) : ℕ → ℕ → ℕ → Bool := Nat.rec (fun l v => decide (v ≤ c l))
+    (fun d rest l v => if c l < c (l+d+1) then decide (v ≤ c l) && rest (l+1) (c l+1)
+      else decide (v ≤ c (l+d+1)) && rest l (c (l+d+1)+1))
+  have ok : T (val n) (n^2-5) 0 0 = true := by
+    by_cases lim0 : n ≤ 28
+    · have batch : ∀ t : Fin 22, let m := 7+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 22 := ⟨n-7, by omega⟩
+      have h : 7+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    by_cases lim1 : n ≤ 40
+    · have batch : ∀ t : Fin 12, let m := 29+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 12 := ⟨n-29, by omega⟩
+      have h : 29+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    by_cases lim2 : n ≤ 48
+    · have batch : ∀ t : Fin 8, let m := 41+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 8 := ⟨n-41, by omega⟩
+      have h : 41+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    by_cases lim3 : n ≤ 52
+    · have batch : ∀ t : Fin 4, let m := 49+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 4 := ⟨n-49, by omega⟩
+      have h : 49+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    by_cases lim4 : n ≤ 56
+    · have batch : ∀ t : Fin 4, let m := 53+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 4 := ⟨n-53, by omega⟩
+      have h : 53+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    by_cases lim5 : n ≤ 60
+    · have batch : ∀ t : Fin 4, let m := 57+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+      let t : Fin 4 := ⟨n-57, by omega⟩
+      have h : 57+t.val = n := by dsimp [t]; omega
+      simpa only [h] using batch t
+    have batch : ∀ t : Fin 4, let m := 61+t.val; T (val m) (m^2-5) 0 0 = true := by decide +kernel
+    let t : Fin 4 := ⟨n-61, by omega⟩
+    have h : 61+t.val = n := by dsimp [t]; omega
+    simpa only [h] using batch t
+  have sound := (peel_sound (val n) (T (val n)) (fun _ _ => rfl) (fun _ _ _ => rfl)
+    (n^2-5) 0 0 ok).2
+  have digits (k : ℕ) : val n k = (P n).coeff k := by
+    have bound : (65:ℕ).factorial < 2^320 := by decide +kernel
+    have hw : (n+1).factorial < 2^320 := (Nat.factorial_le (Nat.succ_le_succ hmax)).trans_lt bound
+    exact (block_digit (z n) 320 16 k (by decide)).trans (packed_coefficient n 320 k (by decide +kernel) hw)
+  apply (OMA.R_oeis_a039824_R1.core_iff n hn).2
+  simpa only [Nat.zero_add, funext digits] using sound
+
+section TripleAlgebra
+variable {G F : ℕ → ℕ[X]}
+variable (gg : ∀ n, G n = ∑ j ∈ range n, X^(2*j))
+variable (ff : ∀ n, F n = 1 + ∑ j ∈ range n, X^(2*j+1))
+
+include gg in
+lemma join_windows (a b : ℕ) : G (a+b) = G a + X^(2*a)*G b := by
+  rw [gg, sum_range_add, ← gg, gg b, mul_sum]
+  congr 1
+  apply sum_congr rfl
+  intro t _
+  rw [← pow_add]
+  congr 1
+  omega
+
+include gg in
+/-- Extend all three short odd windows by parallel edges of the same box.
+    Two of their starting points are consecutive in the second boundary row. -/
+lemma odd_edges (i : ℕ) (hi : 3 ≤ i) :
+    ∃ R : ℕ[X], X*G i + X*G (i+1) + X*G (i+2) + X^3*(G i*G (i+1)*G (i+2)) =
+      X*(G (2*i+2)+G (2*i+3)+G (2*i+4)) +
+      X^3*(G (i-1)*G i*G (i+2)) + X^(2*i+3)*R := by
+  let u : ℕ[X] := X^(2*(i-1))
+  let v : ℕ[X] := X^(2*i)
+  let w : ℕ[X] := X^(2*(i+1))
+  have uv : X^2*u = v := by
+    dsimp [u,v]; rw [←pow_add]; congr 1; omega
+  have vw : X^2*v = w := by
+    dsimp [v,w]; rw [←pow_add]; congr 1; omega
+  have wx : X^2*w = X^(2*(i+2)) := by
+    dsimp [w]; rw [←pow_add]; congr 1; omega
+  have vy : v*X^3 = X^(2*i+3) := by dsimp [v]; rw [←pow_add]
+  have ar : G i = G (i-1)+u := by simpa [u,show i-1+1=i by omega] using geom_right gg (i-1)
+  have br : G (i+1) = G i+v := geom_right gg i
+  have b0 : G (i+1) = 1+X^2*G i := geom_left gg i
+  have a0 : G (i-1) = 1 + X^2 + X^4*G (i-3) := by
+    have e := geom_left gg (i-2)
+    have h := geom_left gg (i-3)
+    rw [show i-2+1=i-1 by omega] at e
+    rw [show i-3+1=i-2 by omega] at h
+    rw [e,h]; ring
+  have edges : G i * G (i+1) = G (i-1)*G i + u + v + w + u*X^2*G i + v*X^4*G (i-3) := by
+    calc
+      _ = G (i-1)*G i + u*G (i+1) + v*G (i-1) := by rw [br,ar]; ring
+      _ = _ := by rw [b0,a0,←vw]; ring
+  have ac := join_windows gg i (i+2)
+  have bc := join_windows gg (i+1) (i+2)
+  have cc := join_windows gg (i+2) (i+2)
+  rw [show i+(i+2)=2*i+2 by omega] at ac
+  rw [show i+1+(i+2)=2*i+3 by omega] at bc
+  rw [show i+2+(i+2)=2*i+4 by omega] at cc
+  refine ⟨(G i + X^4*G (i-3))*G (i+2),?_⟩
+  rw [edges,ac,bc,cc]
+  change _ = X*((G i+v*G (i+2))+(G (i+1)+w*G (i+2))+(G (i+2)+X^(2*(i+2))*G (i+2))) +
+    X^3*(G (i-1)*G i*G (i+2)) + X^(2*i+3)*_
+  rw [←vy,←wx,←vw,←uv]
+  ring
+
+include gg ff in
+lemma even_pair (i : ℕ) (hi : 2 ≤ i) :
+    1 + X^2*(G i*G (i+1)) = G (2*i+1) + X^4*(G (i-1)*G i) := by
+  have h := pair_intervals gg ff i hi
+  rw [factor_geom gg ff i,factor_geom gg ff (i+1)] at h
+  have eq : (1+X^2*(G i*G (i+1))) + (X*G i+X*G (i+1)) =
+      (G (2*i+1)+X^4*(G (i-1)*G i)) + (X*G i+X*G (i+1)) := by
+    calc
+      _ = (1+X*G i)*(1+X*G (i+1)) := by ring
+      _ = _ := h
+      _ = _ := by ring
+  ext k
+  simpa only [coeff_add,add_left_inj] using congrArg (fun p : ℕ[X] => p.coeff k) eq
+
+include gg ff in
+theorem optimal_triple (i : ℕ) (hi : 3 ≤ i) :
+    ∃ R : ℕ[X], F i*F (i+1)*F (i+2) = G (2*i+3) +
+      X^2*(G 2*G i*G (i+1)) + X^2*(G i*G (i+2)) +
+      X*(G (2*i+2)+G (2*i+3)+G (2*i+4)) +
+      X^3*(G (i-1)*G i*G (i+2)) + X^(2*i+3)*R := by
+  obtain ⟨R,hR⟩ := odd_edges gg i hi
+  have ev := even_pair gg ff (i+1) (by omega)
+  rw [show 2*(i+1)+1=2*i+3 by omega,show i+1-1=i by omega] at ev
+  have g2 : G 2 = 1+X^2 := by simp [gg,sum_range_succ]
+  refine ⟨R,?_⟩
+  rw [factor_geom gg ff i,factor_geom gg ff (i+1),factor_geom gg ff (i+2),g2]
+  calc
+    _ = (1+X^2*(G (i+1)*G (i+2))) + X^2*(G i*G (i+1)) + X^2*(G i*G (i+2)) +
+          (X*G i+X*G (i+1)+X*G (i+2)+X^3*(G i*G (i+1)*G (i+2))) := by ring
+    _ = _ := by rw [ev,hR]; ring
+
+end TripleAlgebra
+
+section ReciprocalFactors
+variable {F G : ℕ → ℕ[X]}
+variable (ff : ∀ n, F n = 1 + ∑ t ∈ range n, X^(2*t+1))
+variable (gg : ∀ n, G n = ∑ t ∈ range n, X^(2*t))
+
+include gg in
+lemma interval_coeff (i k : ℕ) :
+    (G i).coeff k = (if k % 2 = 0 ∧ k / 2 < i then 1 else 0) := by
+  induction i with
+  | zero => simp [gg]
+  | succ i ih =>
+    rw [geom_right gg i,coeff_add,coeff_X_pow,ih]
+    split_ifs <;> omega
+
+include ff gg in
+lemma reciprocal_factor (i : ℕ) : (F (i+1)).reverse = G (i+1)+X^(2*i+1) := by
+  ext k
+  rw [coeff_reverse,(OMA.R_oeis_a039824_R1.factor_data ff (i+1)).2,coeff_add,interval_coeff gg,coeff_X_pow,
+    show 2*(i+1)-1=2*i+1 by omega,OMA.R_oeis_a039824_R1.factor_coeff ff]
+  by_cases bounds : k ≤ 2*i+1
+  · rw [revAt_le bounds]; split_ifs <;> omega
+  · rw [revAt_eq_self_of_lt (by omega)]; split_ifs <;> omega
+
+include ff gg in
+lemma two_factor_gaps (i : ℕ) :
+    F (i+1) + X*(X*G i) = (F (i+1)).reverse + X*G i ∧
+    (F (i+1)).reverse + X*(1+X^(2*i+1)) = X*F (i+1) + (1+X^(2*i+1)) := by
+  rw [reciprocal_factor ff gg, factor_geom gg ff]
+  have left := geom_left gg i
+  have right := geom_right gg i
+  have pow : (X:ℕ[X])^(2*i+1)=X^(2*i)*X := pow_succ _ _
+  constructor
+  · calc
+      _ = 1 + X*(G i+X^(2*i)) + X*(X*G i) := by rw [right]
+      _ = (1+X^2*G i)+X^(2*i+1)+X*G i := by rw [pow]; ring
+      _ = _ := by rw [←left]
+  · calc
+      _ = (1+X^2*G i)+X^(2*i+1)+X*(1+X^(2*i+1)) := by rw [left]
+      _ = X*(1+X*(G i+X^(2*i)))+(1+X^(2*i+1)) := by rw [pow]; ring
+      _ = _ := by rw [←right]
+
+end ReciprocalFactors
+
+/-- Multiply two identities of the form U-V=(1-x)A over a semiring. -/
+lemma multiply_gaps {S : Type*} [CommSemiring S] (x U V A F J T : S)
+    (h : U+x*A=V+A) (f : F+x*T=J+T) :
+    U*F+x*(A*J+U*T) = V*J+(A*J+U*T) := by
+  calc
+    _ = U*(F+x*T)+(x*A)*J := by ring
+    _ = (U+x*A)*J+U*T := by rw [f]; ring
+    _ = _ := by rw [h]; ring
+
+section ProductGaps
+variable {F G B A D : ℕ → ℕ[X]}
+variable (ff : ∀ n, F n = 1 + ∑ t ∈ range n, X^(2*t+1))
+variable (gg : ∀ n, G n = ∑ t ∈ range n, X^(2*t))
+variable (b1 : B 1=1) (bs : ∀ n, 1 ≤ n → B (n+1)=B n*F (n+1))
+variable (a1 : A 1=0) (astep : ∀ n, 1 ≤ n → A (n+1)=A n*(F (n+1)).reverse+B n*(X*G n))
+variable (d1 : D 1=0) (dstep : ∀ n, 1 ≤ n →
+    D (n+1)=D n*(F (n+1)).reverse+X^(n-1)*B n*(1+X^(2*n+1)))
+
+include ff gg b1 bs a1 astep d1 dstep in
+theorem telescope_tail (n : ℕ) (hn : 1 ≤ n) :
+    B n+X*A n = (B n).reverse + A n ∧
+    (B n).reverse+X*D n = X^(n-1)*B n+D n := by
+  induction n,hn using Nat.le_induction with
+  | base => simp [b1,a1,d1,Polynomial.reverse,reflect_one]
+  | succ n hn ih =>
+    have h := two_factor_gaps ff gg n
+    rw [bs n hn,reverse_mul_of_domain,astep n hn,dstep n hn]
+    constructor
+    · exact multiply_gaps _ _ _ _ _ _ _ ih.1 h.1
+    · have chain := multiply_gaps _ _ _ _ _ _ _ h.2 ih.2
+      have power : X^n=(X:ℕ[X])^(n-1)*X := by
+        rw [←pow_succ, Nat.sub_add_cancel hn]
+      simp only [Nat.add_sub_cancel] at *
+      calc
+        _ = (F (n+1)).reverse*(B n).reverse +
+          X*((1+X^(2*n+1))*(X^(n-1)*B n)+(F (n+1)).reverse*D n) := by ring
+        _ = _ := chain
+        _ = _ := by rw [power]; ring
+
+variable (F G B) in
+lemma positive_gaps_exist : ∃ (A D : ℕ → ℕ[X]), A 1=0 ∧
+    (∀ n, 1 ≤ n → A (n+1)=A n*(F (n+1)).reverse+B n*(X*G n)) ∧
+    D 1=0 ∧ (∀ n, 1 ≤ n → D (n+1)=D n*(F (n+1)).reverse+X^(n-1)*B n*(1+X^(2*n+1))) := by
+  let A : ℕ → ℕ[X] := Nat.rec 0 (fun n p => if n=0 then 0 else p*(F (n+1)).reverse+B n*(X*G n))
+  let D : ℕ → ℕ[X] := Nat.rec 0 (fun n p => if n=0 then 0 else p*(F (n+1)).reverse+X^(n-1)*B n*(1+X^(2*n+1)))
+  refine ⟨A,D,rfl,?_,rfl,?_⟩
+  · intro n hn; simp [A,show n ≠ 0 by omega]
+  · intro n hn; simp [D,show n ≠ 0 by omega]
+
+end ProductGaps
+
+/-- The same reflection estimates propagate through an original triple and
+    through each of the two reciprocal difference recurrences. -/
+lemma reflection_updates {V : ℕ[X] → ℤ → ℕ} {Good : (ℤ → ℕ) → ℤ → Prop} {F G : ℕ → ℕ[X]}
+    (vv : ∀ p k, V p k = if k < 0 then 0 else p.coeff k.toNat)
+    (good : ∀ p C, Good p C ↔ ∀ a b : ℤ, a ≤ b → a%2=b%2 → a+b ≤ 2*C →
+      p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b))
+    (ff : ∀ j, F j=1+∑ t ∈ range j,X^(2*t+1)) (gg : ∀ j,G j=∑ t ∈ range j,X^(2*t)) :
+    (∀ (p : ℕ[X]) (i : ℕ), 3 ≤ i → ∀ c : ℤ, (2*i+2:ℕ) < c → Good (V p) c →
+      Good (V (p*(F i*F (i+1)*F (i+2)))) (c+(2*i+2:ℕ))) ∧
+    (∀ (p a d : ℕ[X]) (n : ℕ), 7 ≤ n → ∀ c s : ℤ, (n:ℤ) < c → s ≤ c+(n-1:ℕ) →
+      Good (V p) c → Good (V a) c → Good (V d) c →
+      Good (V (a*(F (n+1)).reverse+p*(X*G n))) s ∧
+      Good (V (d*(F (n+1)).reverse+X^(n-1)*p*(1+X^(2*n+1)))) s) := by
+  let signedCoeff (p : ℕ[X]) (k : ℤ) : ℕ := if k < 0 then 0 else p.coeff k.toNat
+  let strideWindow (p : ℤ → ℕ) (d : ℕ) (k : ℤ) := ∑ j ∈ range (d+1), p (k-2*(j:ℤ))
+  let evenInterval (l : ℕ) : ℕ[X] := ∑ j ∈ range l, X^(2*j)
+  let oneOddFactor (i : ℕ) : ℕ[X] := 1 + ∑ j ∈ range i, X^(2*j+1)
+
+  let weakReflection (p : ℤ → ℕ) (C : ℤ) : Prop :=
+    ∀ a b : ℤ, a ≤ b → a%2=b%2 → a+b ≤ 2*C → p a ≤ p b
+
+  let strictReflection (p : ℤ → ℕ) (C : ℤ) : Prop :=
+    ∀ a b : ℤ, a ≤ b → a%2=b%2 → a+b ≤ 2*C →
+      p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b)
+
+  let advances (Q : ℕ[X]) (s : ℤ) : Prop := ∀ (p : ℕ[X]) (c : ℤ),
+    weakReflection (signedCoeff p) c → weakReflection (signedCoeff (p*Q)) (c+s)
+  have ve : V=signedCoeff := funext fun p => funext fun k => vv p k
+  have fe : F=oneOddFactor := funext ff
+  have ie : G=evenInterval := funext gg
+  have ge : Good=strictReflection := funext fun p => funext fun C => propext (good p C)
+  rw [ve,fe,ie,ge]
+  have advances_smaller {Q : ℕ[X]} {s t : ℤ} (h : advances Q s) (ht : t ≤ s) : advances Q t := by
+    intro p c hp a b hab he hc
+    exact h p c hp a b hab he (by omega)
+
+  have advances_add {Q R : ℕ[X]} {s : ℤ} (hq : advances Q s) (hr : advances R s) : advances (Q+R) s := by
+    intro p c hp a b hab he hc
+    rw [mul_add,extended_add (V:=signedCoeff) (fun _ _ => rfl),extended_add (V:=signedCoeff) (fun _ _ => rfl)]
+    exact Nat.add_le_add (hq p c hp a b hab he hc) (hr p c hp a b hab he hc)
+
+  have advances_mul {Q R : ℕ[X]} {s t : ℤ} (hq : advances Q s) (hr : advances R t) : advances (Q*R) (s+t) := by
+    intro p c hp
+    rw [←mul_assoc,←add_assoc]
+    exact hr (p*Q) (c+s) (hq p c hp)
+
+  have advances_shift (n : ℕ) : advances (X^n) n := by
+    intro p c hp a b hab he hc
+    rw [extended_shift (V:=signedCoeff) (fun _ _ => rfl),extended_shift (V:=signedCoeff) (fun _ _ => rfl)]
+    exact hp _ _ (by omega) (by omega) (by omega)
+
+  have advances_const (t : ℕ) : advances (Polynomial.C t) 0 := by
+    intro p c hp a b hab he hc
+    have eval (k : ℤ) : signedCoeff (p * Polynomial.C t) k = signedCoeff p k * t := by
+      by_cases hk : k < 0 <;> simp [signedCoeff,hk]
+    rw [eval,eval]
+    exact Nat.mul_le_mul_right t (hp a b hab he (by omega))
+
+  have advances_nonnegative (Q : ℕ[X]) : advances Q 0 := by
+    induction Q using Polynomial.induction_on' with
+    | add p q hp hq => exact advances_add hp hq
+    | monomial n t =>
+      rw [←C_mul_X_pow_eq_monomial]
+      exact advances_smaller (advances_mul (advances_const t) (advances_shift n)) (by omega)
+
+  have advances_interval (l : ℕ) (hl : 0 < l) : advances (evenInterval l) (l-1:ℕ) := by
+    obtain ⟨d,rfl⟩ : ∃ d, l=d+1 := ⟨l-1,by omega⟩
+    intro p c hp
+    rw [geom_window (V:=signedCoeff) (W:=strideWindow) (G:=evenInterval)
+      (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ => rfl)]
+    exact window_weak (W:=strideWindow) (fun _ _ _ => rfl) _ c hp d
+
+  have strict_interval (p : ℕ[X]) (c : ℤ) (s : ℕ) (sc : (s:ℤ) < c)
+      (hp : strictReflection (signedCoeff p) c) :
+      strictReflection (signedCoeff (p*evenInterval (s+1))) (c+s) := by
+    have weak : weakReflection (signedCoeff p) c := fun a b u v w => (hp a b u v w).1
+    rw [geom_window (V:=signedCoeff) (W:=strideWindow) (G:=evenInterval)
+      (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ => rfl)]
+    intro a b hab he hc
+    have comp := window_comparison (W:=strideWindow) (fun _ _ _ => rfl) (signedCoeff p) c weak s a b hab he hc
+    refine ⟨comp.1,?_⟩
+    intro lt low high
+    let j := ((max 0 (b-2*c)+1)/2).toNat
+    have hj : (j:ℤ) = (max 0 (b-2*c)+1)/2 := Int.toNat_of_nonneg (by omega)
+    apply comp.2 j (by omega) (by omega)
+    exact (hp _ _ (by omega) (by omega) (by omega)).2 (by omega) (by omega) (by omega)
+
+  have strict_with_remainder (s : ℕ) (p R : ℕ[X]) (c : ℤ) (sc : (s:ℤ)<c)
+      (hp : strictReflection (signedCoeff p) c) (hr : advances R s) :
+      strictReflection (signedCoeff (p*(evenInterval (s+1)+R))) (c+s) := by
+    have base := strict_interval p c s sc hp
+    have rest := hr p c (fun a b u v w => (hp a b u v w).1)
+    intro a b u v w
+    rw [mul_add,extended_add (V:=signedCoeff) (fun _ _ => rfl),extended_add (V:=signedCoeff) (fun _ _ => rfl)]
+    obtain ⟨weak,strict⟩ := base a b u v w
+    have cmp := rest a b u v w
+    exact ⟨Nat.add_le_add weak cmp,fun h₁ h₂ h₃ => Nat.add_lt_add_of_lt_of_le (strict h₁ h₂ h₃) cmp⟩
+
+  have advance_three (p : ℕ[X]) (i : ℕ) (hi : 3 ≤ i) (c : ℤ) (hc : (2*i+2:ℕ) < c)
+      (hp : strictReflection (signedCoeff p) c) :
+      strictReflection (signedCoeff (p*(oneOddFactor i*oneOddFactor (i+1)*oneOddFactor (i+2))))
+        (c+(2*i+2:ℕ)) := by
+    obtain ⟨R,prod⟩ := optimal_triple (G:=evenInterval) (F:=oneOddFactor)
+      (fun _ => rfl) (fun _ => rfl) i hi
+    let s : ℤ := (2*i+2:ℕ)
+    have two := advances_interval 2 (by decide)
+    have a := advances_interval i (by omega)
+    have b := advances_interval (i+1) (by omega)
+    have d := advances_interval (i+2) (by omega)
+    have am := advances_interval (i-1) (by omega)
+    have x : advances X 1 := by simpa using advances_shift 1
+    have rect₁ : advances (X^2*(evenInterval 2*evenInterval i*evenInterval (i+1))) s :=
+      advances_smaller (advances_mul (advances_shift 2) (advances_mul (advances_mul two a) b)) (by dsimp [s]; omega)
+    have rect₂ : advances (X^2*(evenInterval i*evenInterval (i+2))) s :=
+      advances_smaller (advances_mul (advances_shift 2) (advances_mul a d)) (by dsimp [s]; omega)
+    have win (j : ℕ) (hj : 2*i+2 ≤ j) : advances (evenInterval j) (s-1) :=
+      advances_smaller (advances_interval j (by omega)) (by dsimp [s]; omega)
+    have odd : advances (X*(evenInterval (2*i+2)+evenInterval (2*i+3)+evenInterval (2*i+4))) s := by
+      have h := advances_mul x (advances_add
+        (advances_add (win (2*i+2) (by omega)) (win (2*i+3) (by omega))) (win (2*i+4) (by omega)))
+      rw [show 1+(s-1)=s by omega] at h
+      exact h
+    have inner : advances (X^3*(evenInterval (i-1)*evenInterval i*evenInterval (i+2))) s :=
+      advances_smaller (advances_mul (advances_shift 3) (advances_mul (advances_mul am a) d)) (by dsimp [s]; omega)
+    have far : advances (X^(2*i+3)*R) s :=
+      advances_smaller (advances_mul (advances_shift (2*i+3)) (advances_nonnegative R)) (by dsimp [s]; omega)
+    have rem := advances_add (advances_add (advances_add (advances_add rect₁ rect₂) odd) inner) far
+    rw [prod]
+    convert strict_with_remainder (2*i+2) p _ c hc hp rem using 3
+    ring
+
+  have strict_with_weak_sum (p q : ℕ[X]) {c : ℤ} (hp : strictReflection (signedCoeff p) c)
+      (hq : weakReflection (signedCoeff q) c) : strictReflection (signedCoeff (p+q)) c := by
+    intro a b hab he mid
+    rw [extended_add (V:=signedCoeff) (fun _ _ => rfl),extended_add (V:=signedCoeff) (fun _ _ => rfl)]
+    obtain ⟨le,lt⟩ := hp a b hab he mid
+    have rest := hq a b hab he mid
+    exact ⟨Nat.add_le_add le rest,fun u v w => Nat.add_lt_add_of_lt_of_le (lt u v w) rest⟩
+  refine ⟨advance_three,?_⟩
+  intro P A D n hn c d small diff orig ha hd
+  have weak : weakReflection (signedCoeff P) c := fun a b u v w => (orig a b u v w).1
+  have rev (p : ℕ[X]) (hp : strictReflection (signedCoeff p) c) :
+      strictReflection (signedCoeff (p*(oneOddFactor (n+1)).reverse)) d := by
+    rw [reciprocal_factor (F:=oneOddFactor) (G:=evenInterval) (fun _ => rfl) (fun _ => rfl) n]
+    have part := strict_with_remainder n p (X^(2*n+1)) c small hp
+      (advances_smaller (advances_shift (2*n+1)) (by omega))
+    exact smaller_center (Good:=strictReflection) (fun _ _ => Iff.rfl) _ part (by omega)
+  have x : advances X 1 := by simpa using advances_shift 1
+  have gapA := advances_mul x (advances_interval n (by omega))
+  have gapD := advances_mul (advances_shift (n-1)) (advances_nonnegative (1+X^(2*n+1)))
+  constructor
+  · apply strict_with_weak_sum _ _ (rev _ ha)
+    intro a b u v w
+    exact gapA P c weak a b u v (by omega)
+  · rw [show X^(n-1)*P*(1+X^(2*n+1)) = P*(X^(n-1)*(1+X^(2*n+1))) by ring]
+    apply strict_with_weak_sum _ _ (rev _ hd)
+    intro a b u v w
+    exact gapD P c weak a b u v (by omega)
+
+lemma restore_gaps (n : ℕ) (B A D : ℕ[X]) (p : P n=(1+X)*B)
+    (ab : B+X*A=B.reverse+A) (db : B.reverse+X*D=X^(n-1)*B+D) :
+    P n+X*((1+X)*A) = (P n).reverse+(1+X)*A ∧
+    (P n).reverse+X*((1+X)*D) = X^(n-1)*P n+(1+X)*D := by
+  let oneOddFactor (i : ℕ) : ℕ[X] := 1+∑ j ∈ range i,X^(2*j+1)
+  let evenInterval (i : ℕ) : ℕ[X] := ∑ j ∈ range i,X^(2*j)
+  have first : (1+X:ℕ[X]).reverse=1+X := by
+    simpa [oneOddFactor,evenInterval] using
+      reciprocal_factor (F:=oneOddFactor) (G:=evenInterval) (fun _ => rfl) (fun _ => rfl) 0
+  rw [p,reverse_mul_of_domain,first]
+  constructor
+  · calc
+      _ = (1+X)*(B+X*A) := by ring
+      _ = _ := by rw [ab]; ring
+  · calc
+      _ = (1+X)*(B.reverse+X*D) := by ring
+      _ = _ := by rw [db]; ring
+
+lemma gap_prefix {p q t : ℕ[X]} (h : p+X*t=q+t) (k : ℕ) :
+    ∑ j ∈ range (k+1), p.coeff j = (∑ j ∈ range (k+1), q.coeff j)+t.coeff k := by
+  induction k with
+  | zero =>
+    have e := congrArg (fun s : ℕ[X] => s.coeff 0) h
+    simpa [coeff_add] using e
+  | succ k ih =>
+    have e := congrArg (fun s : ℕ[X] => s.coeff (k+1)) h
+    simp only [coeff_add,coeff_X_mul] at e
+    rw [sum_range_succ (fun j => p.coeff j) (k+1),sum_range_succ (fun j => q.coeff j) (k+1),ih]
+    omega
+
+lemma weak_interleaving (p : ℤ → ℕ) (C : ℤ) (a b : ℕ)
+    (weak : ∀ u v : ℤ, u ≤ v → u%2=v%2 → u+v ≤ 2*C → p u ≤ p v)
+    (ab : a ≤ b) (mid : (a:ℤ)+b ≤ 2*C+1) :
+    p a+p ((a:ℤ)-1) ≤ p b+p ((b:ℤ)-1) := by
+  by_cases parity : (a:ℤ)%2=(b:ℤ)%2
+  · have x := weak a b (by omega) parity (by omega)
+    have y := weak ((a:ℤ)-1) ((b:ℤ)-1) (by omega) (by omega) (by omega)
+    omega
+  · have x := weak a ((b:ℤ)-1) (by omega) (by omega) (by omega)
+    have y := weak ((a:ℤ)-1) b (by omega) (by omega) (by omega)
+    omega
+
+/-- The natural-coefficient witnesses also give exact prefix-sum identities at every degree. -/
+theorem reciprocal_prefix (n k : ℕ) (hn : 1 ≤ n) :
+    (∑ j ∈ range (k+1), (P n).reverse.coeff j) ≤ ∑ j ∈ range (k+1), (P n).coeff j ∧
+    (∑ j ∈ range (k+1), (X^(n-1)*P n).coeff j) ≤ ∑ j ∈ range (k+1), (P n).reverse.coeff j := by
+  let oneOddFactor (i : ℕ) : ℕ[X] := 1+∑ j ∈ range i,X^(2*j+1)
+  let evenInterval (i : ℕ) : ℕ[X] := ∑ j ∈ range i,X^(2*j)
+  obtain ⟨B,b1,bs⟩ := tail_product_exists oneOddFactor
+  obtain ⟨A,D,a1,as',d1,ds⟩ := positive_gaps_exist oneOddFactor evenInterval B
+  have tail := telescope_tail (F:=oneOddFactor) (G:=evenInterval) (fun _ => rfl) (fun _ => rfl)
+    b1 bs a1 as' d1 ds n hn
+  have pair := restore_gaps n (B n) (A n) (D n)
+    (restore_first_factor (F:=oneOddFactor) (fun _ => rfl) b1 bs n hn) tail.1 tail.2
+  exact ⟨by rw [gap_prefix pair.1 k]; omega,by rw [gap_prefix pair.2 k]; omega⟩
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 20000 in
+theorem boundary_data (n : ℕ) (hn : 7 ≤ n) : ∃ B A D : ℕ[X],
+    P n=(1+X)*B ∧
+    P n+X*((1+X)*A)=(P n).reverse+(1+X)*A ∧
+    (P n).reverse+X*((1+X)*D)=X^(n-1)*P n+(1+X)*D ∧
+    (∀ k : ℕ, 2 ≤ k → k ≤ (n^2+n+9)/3+1 →
+      B.coeff (k-2) < B.coeff k ∧ A.coeff (k-2) < A.coeff k ∧ D.coeff (k-2) < D.coeff k) ∧
+    (∀ a b : ℕ, a ≤ b → a+b ≤ 2*((n^2+n+9)/3)+1 → (P n).coeff a ≤ (P n).coeff b) := by
+  let signedCoeff (p : ℕ[X]) (k : ℤ) : ℕ := if k < 0 then 0 else p.coeff k.toNat
+  let oneOddFactor (i : ℕ) : ℕ[X] := 1 + ∑ j ∈ range i, X^(2*j+1)
+  let strictReflection (p : ℤ → ℕ) (C : ℤ) : Prop :=
+    ∀ a b : ℤ, a ≤ b → a%2=b%2 → a+b ≤ 2*C →
+      p a ≤ p b ∧ (a < b → 2 ≤ b → b ≤ 2*C → p a < p b)
+  let evenInterval (i : ℕ) : ℕ[X] := ∑ j ∈ range i,X^(2*j)
+  obtain ⟨B,b1,bs⟩ := tail_product_exists oneOddFactor
+
+  obtain ⟨A,D,a1,as',d1,ds⟩ := positive_gaps_exist oneOddFactor evenInterval B
+  obtain ⟨tripleRule,gapRule⟩ := reflection_updates (F:=oneOddFactor) (G:=evenInterval)
+    (V:=signedCoeff) (Good:=strictReflection) (fun _ _ => rfl) (fun _ _ => Iff.rfl)
+    (fun _ => rfl) (fun _ => rfl)
+  have triple_seed_nine : strictReflection (signedCoeff (B 9)) 33 := by
+    let l : List ℕ := [1, 8, 28, 64, 126, 231, 385, 609, 925, 1342, 1898, 2601,
+      3480, 4566, 5855, 7403, 9181, 11239, 13558, 16130, 18989, 22031, 25357, 28778,
+      32418, 36080, 39815, 43535, 47099, 50663, 53778, 56948, 59369, 61895, 63458, 65086,
+      65745, 66237, 66080, 65237, 64471, 62166, 61080, 57284, 56198, 51000, 50206, 43819,
+      43530, 36280, 36598, 28892, 29800, 22079, 23460, 16143, 17816, 11251, 13013, 7440,
+      9107, 4640, 6077, 2707, 3842, 1461, 2282, 718, 1259, 314, 635, 118,
+      286, 36, 111, 8, 35, 1, 8, 0, 1]
+    have eq : B 9 = l.foldr (fun (c : ℕ) (p : ℕ[X]) => (c:ℕ[X])+X*p) 0 := by
+      rw [bs 8 (by decide), bs 7 (by decide), bs 6 (by decide), bs 5 (by decide), bs 4 (by decide), bs 3 (by decide), bs 2 (by decide), bs 1 (by decide), b1]
+      norm_num [oneOddFactor,sum_range_succ,l,List.foldr]
+      ring
+    exact seed_forward (Good:=strictReflection) (V:=signedCoeff)
+      (fun _ _ => Iff.rfl) (fun _ _ => rfl) (B 9) l 33 eq (by decide) (by decide)
+
+  have triple_centers (n : ℕ) (hn : 7 ≤ n) :
+      strictReflection (signedCoeff (B n)) (((n^2+n+9)/3:ℕ):ℤ) := by
+    induction n using Nat.strong_induction_on with
+    | h n ih =>
+      by_cases h7 : n=7
+      · subst n
+        exact (seed_7 (V:=signedCoeff) (Good:=strictReflection) (F:=oneOddFactor)
+          (fun _ _ => rfl) (fun _ _ => Iff.rfl) (fun _ => rfl) b1 bs).1
+      by_cases h8 : n=8
+      · subst n
+        have s := (seed_8 (V:=signedCoeff) (Good:=strictReflection) (F:=oneOddFactor)
+          (fun _ _ => rfl) (fun _ _ => Iff.rfl) (fun _ => rfl) b1 bs).1
+        exact smaller_center (Good:=strictReflection) (fun _ _ => Iff.rfl) _ s (by decide)
+      by_cases h9 : n=9
+      · subst n; exact triple_seed_nine
+      obtain ⟨m,rfl⟩ : ∃ m,n=m+3 := ⟨n-3,by omega⟩
+      have hm : 7 ≤ m := by omega
+      have big : 7*m ≤ m^2 := by simpa [sq] using Nat.mul_le_mul_right m hm
+      have v := tripleRule (B m) (m+1) (by omega) (((m^2+m+9)/3:ℕ):ℤ)
+        (by omega) (ih m (by omega) hm)
+      have prod : B (m+3) = B m*(oneOddFactor (m+1)*oneOddFactor (m+2)*oneOddFactor (m+3)) := by
+        rw [bs (m+2) (by omega),bs (m+1) (by omega),bs m (by omega)]
+        ring
+      have degree : (m+3)^2+(m+3)+9 = m^2+m+9+3*(2*(m+1)+2) := by ring
+      rw [prod,degree,show (m^2+m+9+3*(2*(m+1)+2))/3 = (m^2+m+9)/3+(2*(m+1)+2) by omega,
+        Nat.cast_add]
+      exact v
+
+  have bridge_seed :
+      strictReflection (signedCoeff (A 7)) 21 ∧ strictReflection (signedCoeff (D 7)) 21 := by
+    let rowA : List ℕ := [ 0, 6, 15, 40, 65, 130, 182, 305, 397, 591, 732, 1000,
+      1190, 1522, 1750, 2118, 2361, 2722, 2949, 3254, 3430, 3635, 3731, 3803,
+      3803, 3731, 3635, 3430, 3254, 2949, 2722, 2361, 2118, 1750, 1522, 1190,
+      1000, 732, 591, 397, 305, 182, 130, 65, 40, 15, 6, 0,
+      0 ]
+    let rowD : List ℕ := [ 1, 1, 7, 8, 28, 34, 82, 97, 181, 209, 338, 381,
+      555, 619, 827, 917, 1140, 1255, 1471, 1600, 1788, 1913, 2057, 2158,
+      2247, 2304, 2334, 2334, 2304, 2247, 2158, 2057, 1913, 1788, 1600, 1471,
+      1255, 1140, 917, 827, 619, 555, 381, 338, 209, 181, 97, 82,
+      34, 28, 8, 7, 1, 1 ]
+    have reverse (n : ℕ) := reciprocal_factor (F:=oneOddFactor) (G:=evenInterval) (fun _ => rfl) (fun _ => rfl) n
+    have hA : A 7 = rowA.foldr (fun (c : ℕ) (p : ℕ[X]) => (c:ℕ[X])+X*p) 0 := by
+      rw [as' 6 (by decide), as' 5 (by decide), as' 4 (by decide), as' 3 (by decide), as' 2 (by decide), as' 1 (by decide), a1]
+      simp only [reverse 1, reverse 2, reverse 3, reverse 4, reverse 5, reverse 6]
+      rw [bs 5 (by decide), bs 4 (by decide), bs 3 (by decide), bs 2 (by decide), bs 1 (by decide), b1]
+      norm_num [oneOddFactor,evenInterval,sum_range_succ,rowA,List.foldr]
+      ring
+    have hD : D 7 = rowD.foldr (fun (c : ℕ) (p : ℕ[X]) => (c:ℕ[X])+X*p) 0 := by
+      rw [ds 6 (by decide), ds 5 (by decide), ds 4 (by decide), ds 3 (by decide), ds 2 (by decide), ds 1 (by decide), d1]
+      simp only [reverse 1, reverse 2, reverse 3, reverse 4, reverse 5, reverse 6]
+      rw [bs 5 (by decide), bs 4 (by decide), bs 3 (by decide), bs 2 (by decide), bs 1 (by decide), b1]
+      norm_num [oneOddFactor,evenInterval,sum_range_succ,rowD,List.foldr]
+      ring
+    exact ⟨seed_forward (Good:=strictReflection) (V:=signedCoeff) (fun _ _ => Iff.rfl) (fun _ _ => rfl)
+        _ _ 21 hA (by decide) (by decide),
+      seed_forward (Good:=strictReflection) (V:=signedCoeff) (fun _ _ => Iff.rfl) (fun _ _ => rfl)
+        _ _ 21 hD (by decide) (by decide)⟩
+
+  have bridge_centers (n : ℕ) (hn : 7 ≤ n) :
+      strictReflection (signedCoeff (A n)) (((n^2+n+9)/3:ℕ):ℤ) ∧
+      strictReflection (signedCoeff (D n)) (((n^2+n+9)/3:ℕ):ℤ) := by
+    induction n,hn using Nat.le_induction with
+    | base => exact bridge_seed
+    | succ n hn ih =>
+      let c : ℤ := ((n^2+n+9)/3:ℕ)
+      let d : ℤ := (((n+1)^2+(n+1)+9)/3:ℕ)
+      have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+      have smallN : n < (n^2+n+9)/3 := by omega
+      have small : (n:ℤ)<c := Int.ofNat_lt.mpr smallN
+      have diffN : ((n+1)^2+(n+1)+9)/3 ≤ (n^2+n+9)/3+(n-1) := by
+        rw [show (n+1)^2+(n+1)+9 = n^2+n+9+(2*n+2) by ring]
+        omega
+      have diff : d ≤ c+(n-1:ℕ) := by
+        change (↑(((n+1)^2+(n+1)+9)/3:ℕ):ℤ) ≤ ↑((n^2+n+9)/3:ℕ)+↑(n-1:ℕ)
+        rw [←Nat.cast_add]
+        exact Int.ofNat_le.mpr diffN
+      rw [as' n (by omega),ds n (by omega)]
+      exact gapRule (B n) (A n) (D n) n hn c d small diff (triple_centers n hn) ih.1 ih.2
+  have b := triple_centers n hn
+  obtain ⟨a,d⟩ := bridge_centers n hn
+  have prod := restore_first_factor (F:=oneOddFactor) (fun _ => rfl) b1 bs n (by omega)
+  have t := telescope_tail (F:=oneOddFactor) (G:=evenInterval) (fun _ => rfl) (fun _ => rfl)
+    b1 bs a1 as' d1 ds n (by omega)
+  obtain ⟨left,right⟩ := restore_gaps n _ _ _ prod t.1 t.2
+  refine ⟨B n,A n,D n,prod,left,right,?_,?_⟩
+  · intro k low high
+    have stride (Q : ℕ[X]) (h : strictReflection (signedCoeff Q) (((n^2+n+9)/3:ℕ):ℤ)) :
+        Q.coeff (k-2) < Q.coeff k := by
+      have gt := (h (↑(k-2:ℕ)) (↑k) (by omega) (by omega) (by omega)).2 (by omega) (by omega) (by omega)
+      have se (j : ℕ) : signedCoeff Q (↑j) = Q.coeff j := by simp [signedCoeff]
+      rwa [se,se] at gt
+    exact ⟨stride _ b,stride _ a,stride _ d⟩
+  · intro u v uv mid
+    have co (k : ℕ) : (P n).coeff k = signedCoeff (B n) (↑k)+signedCoeff (B n) ((k:ℤ)-1) := by
+      have e : P n=B n+B n*X^1 := by rw [prod]; ring
+      calc
+        _ = signedCoeff (P n) (↑k) := by simp [signedCoeff]
+        _ = _ := by rw [e,extended_add (V:=signedCoeff) (fun _ _ => rfl),
+          extended_shift (V:=signedCoeff) (fun _ _ => rfl)]; rfl
+    rw [co u,co v]
+    exact weak_interleaving _ _ _ _ (fun _ _ x y z => (b _ _ x y z).1) uv (by omega)
+
+lemma strict_from_gap {p q t : ℕ[X]} (h : p+X*((1+X)*t)=q+(1+X)*t)
+    (k : ℕ) (low : 2 ≤ k) (gt : t.coeff (k-2) < t.coeff k) : q.coeff k < p.coeff k := by
+  obtain ⟨j,rfl⟩ : ∃ j, k=j+2 := ⟨k-2,by omega⟩
+  have e := congrArg (fun f : ℕ[X] => f.coeff (j+2)) h
+  simp only [add_mul,one_mul,coeff_add,coeff_X_mul] at e
+  rw [show j+2-2=j by omega] at gt
+  omega
+
+/-- The mirrored coefficient lies strictly between two forward coefficients. -/
+theorem mirror_sandwich (n k : ℕ) (hn : 7 ≤ n) (low : 2 ≤ k) (high : k ≤ (n^2+n+9)/3+1) :
+    (P n).coeff (n^2-k) < (P n).coeff k ∧
+    (n-1 ≤ k → (P n).coeff (k-(n-1)) < (P n).coeff (n^2-k)) := by
+  obtain ⟨B,A,D,_,a,d,stride,_⟩ := boundary_data n hn
+  have both := stride k low high
+  have up := strict_from_gap a k low both.2.1
+  have dn := strict_from_gap d k low both.2.2
+  let F (j : ℕ) : ℕ[X] := 1+∑ t ∈ range j,X^(2*t+1)
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  rw [coeff_reverse,(OMA.R_oeis_a039824_R1.product_data (factor:=F) (fun _ => rfl) n).2,
+    revAt_le (by omega)] at up dn
+  exact ⟨up,fun hk => by simpa [coeff_X_pow_mul',hk] using dn⟩
+
+theorem forward_midpoint (n a b : ℕ) (hn : 7 ≤ n) (ab : a ≤ b) (mid : a+b ≤ 2*((n^2+n+9)/3)+1) :
+    (P n).coeff a ≤ (P n).coeff b := by
+  obtain ⟨_,_,_,_,_,_,_,compare⟩ := boundary_data n hn
+  exact compare a b ab mid
+
+lemma peak_above_third (n m : ℕ) (hn : 7 ≤ n) (hm : m ≤ n^2-5)
+    (peak : ∀ k, k ≤ n^2-5 → (P n).coeff k ≤ (P n).coeff m) : (n^2+n+9)/3 < m := by
+  by_contra! small
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  have top := peak (m+1) (by omega)
+  by_cases mz : m=0
+  · subst m
+    let F (j : ℕ) : ℕ[X] := 1+∑ t ∈ range j,X^(2*t+1)
+    have one := (OMA.R_oeis_a039824_R1.low (factor:=F) (fun _ => rfl) n).1
+    have zero := OMA.R_oeis_a039824_R1.product_zero (factor:=F) (fun _ => rfl) n
+    change (P n).coeff 1 ≤ (P n).coeff 0 at top
+    rw [one,zero] at top
+    omega
+  · obtain ⟨B,_,_,prod,_,_,stride,_⟩ := boundary_data n hn
+    obtain ⟨k,rfl⟩ : ∃ k,m=k+1 := ⟨m-1,by omega⟩
+    have up := (stride (k+2) (by omega) (by omega)).1
+    rw [show k+2-2=k by omega] at up
+    rw [prod,add_mul,one_mul] at top
+    simp only [coeff_add,coeff_X_mul] at top
+    change B.coeff (k+2)+B.coeff (k+1) ≤ B.coeff (k+1)+B.coeff k at top
+    omega
+
+/-- The strip is independent of any chosen maximum. -/
+theorem outer_collision_strip (n i j : ℕ) (hn : 7 ≤ n) (last : j ≤ n^2-5)
+    (edge : n^2-j ≤ (n^2+n+9)/3+1) (mid : i+(n^2-j) ≤ 2*((n^2+n+9)/3)+1)
+    (collision : (P n).coeff i=(P n).coeff j) : n^2-(n-1) < i+j ∧ i+j < n^2 := by
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  let k := n^2-j
+  have front := mirror_sandwich n k hn (by dsimp [k]; omega) edge
+  have endEq : n^2-k=j := by dsimp [k]; omega
+  rw [endEq] at front
+  have upper : i < k := by
+    by_contra! not_lt
+    have cmp := forward_midpoint n k i hn not_lt (by dsimp [k]; omega)
+    omega
+  have lower : k < i+(n-1) := by
+    by_contra! not_lt
+    have hk : n-1 ≤ k := by omega
+    have cmp := forward_midpoint n i (k-(n-1)) hn (by omega) (by dsimp [k] at *; omega)
+    have back := front.2 hk
+    omega
+  dsimp [k] at upper lower
+  omega
+
+/-- Every candidate in the strip has all global maxima strictly between the compared degrees. -/
+lemma strip_straddles_peaks (n k h m : ℕ) (hn : 7 ≤ n) (low : 5 ≤ k) (edge : k ≤ (n^2+n+9)/3+1)
+    (positive : 0 < h) (valid : h ≤ k) (hm : m ≤ n^2-5)
+    (peak : ∀ t, t ≤ n^2-5 → (P n).coeff t ≤ (P n).coeff m) : k-h < m ∧ m < n^2-k := by
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n hn
+  constructor
+  · have p := peak_above_third n m hn hm peak
+    omega
+  · by_contra! after
+    have mirror := (mirror_sandwich n (n^2-m) hn (by omega) (by omega)).1
+    rw [show n^2-(n^2-m)=m by omega] at mirror
+    have largest := peak (n^2-m) (by omega)
+    omega
+
+/-- Comparisons whose reflected right index or joint midpoint lies beyond the proven range. -/
+def H1 : Prop :=
+  ∀ n i m j : ℕ, 65 ≤ n → i < m → m < j → j ≤ n^2-5 →
+    (∀ t, t ≤ n^2-5 → (P n).coeff t ≤ (P n).coeff m) →
+    ((n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)) →
+    (P n).coeff i ≠ (P n).coeff j
+
+/-- Only shifts 1 through n-2 remain in the outer region. -/
+def H2 : Prop :=
+  ∀ n k h : ℕ, 65 ≤ n → 5 ≤ k → k ≤ (n^2+n+9)/3+1 → 0 < h → h < n-1 → h < k →
+    (P n).coeff (k-h) ≠ (P n).coeff (n^2-k)
+
+/-- Both children are necessary. In the strip the peak need not be provided. -/
+theorem converse (parent : OMA.R_oeis_a039824_R1.H2) : H1 ∧ H2 := by
+  constructor
+  · exact fun n i m j hn a b c peak _ => parent n i m j (by omega) a b c peak
+  · intro n k h hn low edge pos _ valid
+    have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
+    obtain ⟨m,hm,maximum⟩ := exists_max_image (Finset.Icc 0 (n^2-5)) (P n).coeff
+      ⟨0,by simp⟩
+    have hmem := Finset.mem_Icc.mp hm
+    have peak (t : ℕ) (ht : t ≤ n^2-5) := maximum t (Finset.mem_Icc.mpr ⟨Nat.zero_le _,ht⟩)
+    have spans := strip_straddles_peaks n k h m (by omega) low edge pos valid.le hmem.2 peak
+    exact parent n (k-h) m (n^2-k) (by omega) spans.1 spans.2 (by omega) peak
+
+theorem main : H1 → H2 → OMA.R_oeis_a039824_R1.H2 := by
+  intro h₁ h₂ n i m j hn im mj last peak
+  by_cases tiny : n ≤ 64
+  · have distinct := (OMA.R_oeis_a039824_R1.core_iff n hn).1 (exact_small_values n (by omega) tiny)
+    intro eq
+    have same : i=j := distinct ⟨by omega,by omega⟩ ⟨by omega,by omega⟩ eq
+    omega
+  by_cases outside : (n^2+n+9)/3+1 < n^2-j ∨ 2*((n^2+n+9)/3)+1 < i+(n^2-j)
+  · exact h₁ n i m j (by omega) im mj last peak outside
+  intro eq
+  obtain ⟨lower,upper⟩ := outer_collision_strip n i j (by omega) last (by omega) (by omega) eq
+  have big : 7*n ≤ n^2 := by simpa [sq] using Nat.mul_le_mul_right n (show 7 ≤ n by omega)
+  by_cases zero : i=0
+  · subst i
+    let F (v : ℕ) : ℕ[X] := 1+∑ t ∈ range v,X^(2*t+1)
+    have init := OMA.R_oeis_a039824_R1.product_zero (factor:=F) (fun _ => rfl) n
+    have high := OMA.R_oeis_a039824_R1.interior_lower (factor:=F) (fun _ => rfl)
+      n (by omega) j (by omega) (by omega)
+    omega
+  let k := n^2-j
+  let h := k-i
+  apply h₂ n k h (by omega) (by dsimp [k]; omega) (by dsimp [k]; omega)
+    (by dsimp [h,k]; omega) (by dsimp [h,k]; omega) (by dsimp [h,k]; omega)
+  rwa [show k-h=i by dsimp [h,k]; omega,show n^2-k=j by dsimp [k]; omega]
+
+end OMA.R_oeis_a039824_R1_H2_R1
