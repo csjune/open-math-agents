@@ -6,6 +6,17 @@ prepare_merger_order() {
 }
 
 reserve_merger_turn() {
+  if [[ ${OMA_DEDICATED_WRITER_STORE:-} == 1 ]]; then
+    local dispatch_fd status=0
+    exec {dispatch_fd}>>"$ROOT/writer-dispatch.lock" || return 1
+    flock -sn "$dispatch_fd" && save_merger_turn "$@" || status=1
+    exec {dispatch_fd}>&-
+    return "$status"
+  fi
+  save_merger_turn "$@"
+}
+
+save_merger_turn() {
   local key=$2 row=$1
   [[ "$key" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || return 1
   prepare_merger_order || return 1
@@ -13,20 +24,22 @@ reserve_merger_turn() {
   printf -v OMA_ORDER_TICKET '%s/%012d.lock' "$ORDER_DIR" "$ORDER_SEQ"
   exec {ORDER_FD}>"$OMA_ORDER_TICKET" || return 1
   if flock -x "$ORDER_FD" &&
+      printf '%s\n' "$key" > "$OMA_ORDER_TICKET.row" &&
       printf '%s\n' "$row" > "$ORDER_ROWS/.$key.tmp" && mv "$ORDER_ROWS/.$key.tmp" "$ORDER_ROWS/$key"; then
     return 0
   fi
   exec {ORDER_FD}>&-
-  rm -f -- "$OMA_ORDER_TICKET" "$ORDER_ROWS/.$key.tmp"
+  rm -f -- "$OMA_ORDER_TICKET" "$OMA_ORDER_TICKET.row" "$ORDER_ROWS/.$key.tmp"
   return 1
 }
 finish_ordered_review() {
   local status=$?
-  rm -f -- "$OMA_ORDER_TICKET.path.tmp" "$OMA_ORDER_TICKET.path" "$OMA_ORDER_TICKET"
+  rm -f -- "$OMA_ORDER_TICKET.path.tmp" "$OMA_ORDER_TICKET.path" "$OMA_ORDER_TICKET" "$OMA_ORDER_TICKET.row"
   if [[ $status == 0 && $ORDER_RETRY == 0 ]]; then
     # Workers finish independently. Only the local receipt snapshot takes an
     # exclusive lock. A failed lock leaves the original row available to retry.
-    ( flock -s -w 30 9 && rm -f -- "${OMA_WRITER_TURN:-$ORDER_ROW}" "$ORDER_ROW" ) 9>> "$ROOT/review-checkpoint.lock"
+    ( flock -s -w 30 9 && rm -f -- "${OMA_WRITER_TURN:-$ORDER_ROW}" "$ORDER_ROW" \
+      "$ORDER_ROWS/.pr/${ORDER_ROW##*/}" "$ORDER_ROWS/.graphql-merge/${ORDER_ROW##*/}" ) 9>> "$ROOT/review-checkpoint.lock"
   fi
 }
 # A saved batch row whose head can never take its verdict: the pull request was closed, merged or deleted, or its head
@@ -37,8 +50,10 @@ finish_ordered_review() {
 # - the listing of the pull request refs that batch_verdicts.sh takes (git, no API; written whole), younger than 10
 #   minutes and taken at least 5 minutes after the verdict, names another commit as the head;
 # - it names this commit but lists no merge ref (a closed or merged pull request has none; neither has one in conflict
-#   or one GitHub has not computed yet), and one REST read finds it closed or at another head, or answers 404 on pulls
-#   and issues alike while the repository answers (deleted). An open pull request at this head keeps its row.
+#   or one GitHub has not computed yet), and one REST read of the issue finds it closed, or it answers 404 on issues
+#   and pulls alike while the repository answers (deleted). An open pull request keeps its row (a head that moved since
+#   the listing is dropped by a later listing). The issue is read, not pulls/<n>: reading a pull request without a
+#   merge ref makes GitHub compute its test merge (a full tree and a ref, under the repository's write lock).
 batch_row_dead() {  # $1 pr, $2 head, $3 verdict time (unix); sets DEAD_REASON
   local pr=$1 sha=$2 when=${3:-} refs="$ROOT/batchv/refs.txt" listed now line head state out name extra
   now=${EPOCHSECONDS:-$(date -u +%s)}; DEAD_REASON=""
@@ -51,16 +66,13 @@ batch_row_dead() {  # $1 pr, $2 head, $3 verdict time (unix); sets DEAD_REASON
   if [[ $head != "$sha" ]]; then DEAD_REASON="head moved to ${head:0:12}"; return 0; fi
   line=$(grep -m1 -F -e $'\trefs/pull/'"$pr"$'/merge' "$refs") && [[ $line =~ ^[0-9a-f]{40}$'\t'refs/pull/$pr/merge$ ]] && return 1
   [[ ! -e "$ROOT/budget_low" ]] || return 1
-  if out=$(gh api "repos/$REPO/pulls/$pr" --jq '"\(.state) \(.head.sha)"' 2>&1); then
-    read -r state head extra <<< "$out"
+  if out=$(gh api "repos/$REPO/issues/$pr" --jq 'if (.pull_request | type) == "object" then .state else "-" end' 2>&1); then
+    read -r state extra <<< "$out"
     if [[ $state == closed && -z $extra ]]; then DEAD_REASON="pull request closed"; return 0; fi
-    if [[ $state == open && -z $extra && $head =~ ^[0-9a-f]{40}$ && $head != "$sha" ]]; then
-      DEAD_REASON="head moved to ${head:0:12}"; return 0
-    fi
     return 1
   fi
   [[ $out == *"HTTP 404"* ]] || return 1
-  out=$(gh api "repos/$REPO/issues/$pr" 2>&1 >/dev/null) && return 1
+  out=$(gh api "repos/$REPO/pulls/$pr" 2>&1 >/dev/null) && return 1   # a 404 again: nothing to compute
   [[ $out == *"HTTP 404"* ]] || return 1
   name=$(gh api "repos/$REPO" --jq .full_name 2>/dev/null) && [[ ${name,,} == "${REPO,,}" ]] || return 1
   DEAD_REASON="pull request not found (deleted)"
@@ -117,6 +129,12 @@ missing_batch_verdict() {  # $1 row id, $2 head, $3 attempt, $4 url, $5 title
 ordered_verdict() {
   export OMA_ORDER_TICKET OMA_ORDER_MODE
   ORDER_ROW="$ORDER_ROWS/$1.$3"; ORDER_RETRY=0
+  export OMA_ORDER_ROW="$ORDER_ROW"
+  if [[ ${OMA_DEDICATED_WRITER_STORE:-} == 1 ]]; then
+    # For legacy titles, only the worker can resolve the trusted PR number.
+    # Until it does, the publisher treats the saved row as an unknown path.
+    rm -f -- "$ORDER_ROWS/.pr/${ORDER_ROW##*/}"
+  fi
   if [[ -n ${ROOT:-} ]]; then export OMA_WRITER_TURN="$ROOT/writer-turns/$1.$3"; fi
   trap finish_ordered_review EXIT
   verdict "$@"
