@@ -1,29 +1,19 @@
 import OMAStatements.S_mo_443412
-import Mathlib
+
 open Polynomial OMA.S_mo_443412
-private lemma mul2 (p q : ℚ[X]) (hp : OnCusp p) (hq : OnCusp q) (hz : q.coeff 0 = 0) : (p*q).coeff 2 = p.coeff 0 * q.coeff 2 := by
-  unfold OnCusp at *
-  rw [coeff_mul]
-  have he : Finset.HasAntidiagonal.antidiagonal (2 : ℕ) = {(0,2),(1,1),(2,0)} := by decide
-  rw [he]
-  norm_num [Finset.sum_range_succ, hp, hq, hz]
-private lemma mul3 (p q : ℚ[X]) (hp : OnCusp p) (hq : OnCusp q) (hz : q.coeff 0 = 0) : (p*q).coeff 3 = p.coeff 0 * q.coeff 3 := by
-  unfold OnCusp at *
-  rw [coeff_mul]
-  have he : Finset.HasAntidiagonal.antidiagonal (3 : ℕ) = {(0,3),(1,2),(2,1),(3,0)} := by decide
-  rw [he]
-  norm_num [Finset.sum_range_succ, hp, hq, hz]
+
 theorem OMA.solution : type_of% @OMA.S_mo_443412.main := by
-  rintro ⟨f,hf,hz,_,H⟩
-  have hc (n : ℕ) (hn : 1 < n) : OnCusp ((X : ℚ[X])^n) := by simp [OnCusp, coeff_X_pow, Nat.ne_of_lt hn]
-  obtain ⟨s,h,hs,hs0,hh,e⟩ := H (X^2) (hc 2 (by decide)) (by simp [coeff_X_pow])
-  obtain ⟨u,v,hu,hu0,hv,d⟩ := H (X^3) (hc 3 (by decide)) (by simp [coeff_X_pow])
-  have A := congrArg (fun p : ℚ[X] => p.coeff 2) e
-  have B := congrArg (fun p : ℚ[X] => p.coeff 2) d
-  have C := congrArg (fun p : ℚ[X] => p.coeff 3) d
-  simp [mul2, mul3, hs, hu, hv, hh, hf, hz, hc, coeff_X_pow] at A B C
-  rcases B with b | b
-  · simp [b] at C
-    exact hu0 C
-  · simp [b] at A
-    exact hs0 A
+  rintro ⟨f, hf, hf0, _, hfg⟩
+  obtain ⟨s₁, h₁, _, hs₁, _, e₁⟩ := hfg (X ^ 2) (by simp [OnCusp]) (by simp)
+  obtain ⟨s₂, h₂, _, hs₂, hh₂, e₂⟩ := hfg (X ^ 3) (by simp [OnCusp]) (by simp)
+  have e₁2 := congrArg (fun p : ℚ[X] => p.coeff 2) e₁
+  have e₂2 := congrArg (fun p : ℚ[X] => p.coeff 2) e₂
+  have e₂3 := congrArg (fun p : ℚ[X] => p.coeff 3) e₂
+  rw [coeff_mul_X_pow'] at e₁2 e₂2 e₂3
+  simp only [coeff_mul, Finset.Nat.sum_antidiagonal_succ, Finset.Nat.antidiagonal_zero,
+    Finset.sum_singleton, Nat.reduceLeDiff, Nat.not_succ_le_zero, ↓reduceIte, Nat.sub_self,
+    hf0, show f.coeff 1 = 0 from hf, show h₂.coeff 1 = 0 from hh₂, mul_zero, zero_mul,
+    add_zero, zero_add] at e₁2 e₂2 e₂3
+  rcases mul_eq_zero.mp e₂2.symm with h | h
+  · rw [h, zero_mul] at e₂3; exact hs₂ e₂3
+  · rw [h, mul_zero] at e₁2; exact hs₁ e₁2
