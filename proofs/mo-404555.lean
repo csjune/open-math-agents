@@ -3,125 +3,82 @@ import OMAStatements.S_mo_404555
 open OMA.S_mo_404555
 open scoped BigOperators Matrix
 
-private theorem bit_total (ρ : ℝ) : (∑ b : Bool, bitMass ρ b) = 1 := by
-  simp [bitMass]
+private lemma sp {V : Type*} [Fintype V] [DecidableEq V] (f : V → Bool → ℝ) :
+    (∑ η : Config V, ∏ z, f z (η z)) = ∏ z, (f z true + f z false) := by
+  rw [← Fintype.prod_sum]
+  exact Finset.prod_congr rfl fun z _ => Fintype.sum_bool (f z)
 
-private theorem bit_mean (ρ : ℝ) : (∑ b : Bool, bitMass ρ b * bitCentered ρ b) = 0 := by
-  simp [bitMass, bitCentered]
-  ring
-
-private theorem bit_variance (ρ : ℝ) :
-    (∑ b : Bool, bitMass ρ b * (bitCentered ρ b * bitCentered ρ b)) = ρ*(1-ρ) := by
-  simp [bitMass, bitCentered]
-  ring
-
-section
-
-variable {V : Type*} [Fintype V] [DecidableEq V]
-
-private theorem product_expectation (ρ : ℝ) (f : V → Bool → ℝ) :
-    (∑ η : Config V, productMass ρ η * ∏ x, f x (η x)) =
-      ∏ x, ∑ b : Bool, bitMass ρ b * f x b := by
-  classical
-  simp only [productMass, ← Finset.prod_mul_distrib]
-  exact (Fintype.prod_sum (fun x b => bitMass ρ b * f x b)).symm
-
-private theorem total_mass (ρ : ℝ) : (∑ η : Config V, productMass ρ η) = 1 := by
-  simpa only [Finset.prod_const_one, mul_one, bit_total] using
-    (product_expectation (V := V) ρ (fun _ _ => 1))
-
-private theorem mean_zero (ρ : ℝ) (x : V) :
-    (∑ η : Config V, productMass ρ η * coordinate ρ η x) = 0 := by
-  let f (z : V) (b : Bool) := if z = x then bitCentered ρ b else 1
-  have he (η : Config V) : (∏ z, f z (η z)) = coordinate ρ η x := by
-    simp [f, coordinate]
-  have h := product_expectation ρ f
-  simp only [he] at h
-  rw [h]
-  apply Finset.prod_eq_zero (Finset.mem_univ x)
-  simpa only [f, if_pos rfl] using bit_mean ρ
-
-private theorem moment_at_sites (ρ : ℝ) (x y : V) :
-    (∑ η : Config V, productMass ρ η * (coordinate ρ η x * coordinate ρ η y)) =
-      if x = y then ρ*(1-ρ) else 0 := by
-  let f (z : V) (b : Bool) :=
-    (if z = x then bitCentered ρ b else 1) * (if z = y then bitCentered ρ b else 1)
-  have he (η : Config V) : (∏ z, f z (η z)) = coordinate ρ η x * coordinate ρ η y := by
-    unfold f
-    rw [Finset.prod_mul_distrib]
-    simp [coordinate]
-  have h := product_expectation ρ f
-  simp only [he] at h
-  rw [h]
-  by_cases hxy : x = y
-  · subst y
-    rw [if_pos rfl]
-    calc
-      _ = ∏ z : V, if z = x then ρ*(1-ρ) else 1 := by
-        apply Finset.prod_congr rfl
-        intro z _
-        by_cases hz : z = x
-        · simpa only [f, hz, if_true] using bit_variance ρ
-        · simpa only [f, if_neg hz, one_mul, mul_one] using bit_total ρ
-      _ = _ := by simp
-  · rw [if_neg hxy]
-    apply Finset.prod_eq_zero (Finset.mem_univ x)
-    simpa only [f, if_true, if_neg hxy, mul_one] using bit_mean ρ
-
-private theorem stirring_covariance (ρ : ℝ) (w : Equiv.Perm V → ℝ) (x y : V) :
-    (∑ σ : Equiv.Perm V, w σ *
-      ∑ η : Config V, productMass ρ η * (coordinate ρ η (σ x) * coordinate ρ η y)) =
-    ρ*(1-ρ) * ∑ σ : Equiv.Perm V, w σ * (if σ x = y then 1 else 0) := by
-  simp_rw [moment_at_sites]
-  rw [Finset.mul_sum]
-  apply Finset.sum_congr rfl
-  intro σ _
-  split <;> simp [mul_comm]
-
-end
-
-private theorem jump_action {A I D : Type*} [Fintype A] [Fintype I]
-    (rate : I → ℝ) (move : I → A → A) (C : Matrix A D ℝ) (a : A) (d : D) :
-    (jump rate move * C) a d = ∑ i, rate i * (C (move i a) d - C a d) := by
-  classical
-  rw [Matrix.mul_apply]
-  unfold jump
-  simp_rw [Finset.sum_mul, mul_assoc]
-  rw [Finset.sum_comm]
-  apply Finset.sum_congr rfl
-  intro i _
-  rw [← Finset.mul_sum]
-  congr 1
-  simp only [sub_mul, Finset.sum_sub_distrib, ite_mul, one_mul, zero_mul,
-    Finset.sum_ite_eq', Finset.mem_univ, if_true]
-
-private theorem generator_powers {V I : Type*} [Fintype V] [DecidableEq V] [Fintype I]
-    (ρ : ℝ) (rate : I → ℝ) (σ : I → Equiv.Perm V) (n : ℕ) :
-    let L := jump rate (fun i (η : Config V) => η ∘ σ i);
-    let Q := jump rate (fun i (x : V) => σ i x);
-    L^n * coordinate ρ = coordinate ρ * (Qᵀ)^n := by
-  let L := jump rate (fun i (η : Config V) => η ∘ σ i)
-  let Q := jump rate (fun i (x : V) => σ i x)
-  let C : Matrix (Config V) V ℝ := coordinate ρ
-  have h : L*C = C*Qᵀ := by
-    ext η x
-    have hr : (C*Qᵀ) η x = (Q*Cᵀ) x η := by
-      rw [← Matrix.transpose_apply (Q*Cᵀ), Matrix.transpose_mul, Matrix.transpose_transpose]
-    rw [hr]
-    change (jump rate (fun i (η : Config V) => η ∘ σ i) * C) η x =
-      (jump rate (fun i (x : V) => σ i x) * Cᵀ) x η
-    rw [jump_action, jump_action]
-    rfl
-  change L^n*C = C*(Qᵀ)^n
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    calc
-      L^(n+1)*C = L*(C*(Qᵀ)^n) := by rw [pow_succ', Matrix.mul_assoc, ih]
-      _ = C*(Qᵀ*(Qᵀ)^n) := by rw [← Matrix.mul_assoc, h, Matrix.mul_assoc]
-      _ = C*(Qᵀ)^(n+1) := by rw [pow_succ']
+private lemma mps {V : Type*} [Fintype V] [DecidableEq V] (g c : V → ℝ) (x : V) :
+    (∏ z, g z) * c x = ∏ z, if z = x then g z * c z else g z := by
+  rw [← Finset.mul_prod_erase _ _ (Finset.mem_univ x),
+      ← Finset.mul_prod_erase _ _ (Finset.mem_univ x)]
+  simp only [↓reduceIte]
+  rw [mul_right_comm]
+  exact congrArg (g x * c x * ·) <|
+    Finset.prod_congr rfl fun z hz => (if_neg (Finset.ne_of_mem_erase hz)).symm
 
 theorem OMA.solution : type_of% @OMA.S_mo_404555.main := by
   intro V _ _ ρ
-  exact ⟨total_mass ρ, fun σ η => Equiv.prod_comp σ (fun i => bitMass ρ (η i)), mean_zero ρ,
-    stirring_covariance ρ, fun I _ rate σ n => generator_powers ρ rate σ n⟩
+  let m := bitMass ρ
+  let c := bitCentered ρ
+  have hm : m true + m false = 1 := by simp [m, bitMass]
+  have hc : m true * c true + m false * c false = 0 := by simp [m, c, bitMass, bitCentered]; ring
+  have s1 : ∀ (φ : Bool → ℝ) (x : V),
+      (∑ η : Config V, productMass ρ η * φ (η x)) = m true * φ true + m false * φ false := by
+    intro φ x
+    rw [show (∑ η : Config V, productMass ρ η * φ (η x)) =
+        ∑ η : Config V, ∏ z, if z = x then m (η z) * φ (η z) else m (η z) from
+      Finset.sum_congr rfl fun η _ => mps (fun z => m (η z)) (fun z => φ (η z)) x,
+      sp (fun z b => if z = x then m b * φ b else m b),
+      ← Finset.mul_prod_erase _ _ (Finset.mem_univ x),
+      Finset.prod_eq_one (fun z hz => by simp [Finset.ne_of_mem_erase hz, hm]), mul_one]
+    simp
+  refine ⟨by simpa [productMass, hm] using sp (V := V) (fun _ => m),
+    fun σ η => Equiv.prod_comp σ (fun x => m (η x)),
+    fun x => (s1 c x).trans hc, fun w x y => ?_, ?_⟩
+  · rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun σ _ => ?_
+    by_cases h : σ x = y
+    · rw [h, if_pos rfl,
+        show (∑ η : Config V, productMass ρ η * (coordinate ρ η y * coordinate ρ η y)) =
+          ∑ η : Config V, productMass ρ η * (fun b => c b * c b) (η y) from rfl,
+        s1 (fun b => c b * c b) y]
+      simp [m, c, bitMass, bitCentered]; ring
+    · rw [if_neg h, mul_zero, mul_zero, show (∑ η : Config V, productMass ρ η * (coordinate ρ η (σ x) * coordinate ρ η y)) =
+          ∑ η : Config V, ∏ z, if z = σ x then m (η z) * c (η z)
+            else if z = y then m (η z) * c (η z) else m (η z) from
+        Finset.sum_congr rfl fun η _ => by
+          unfold productMass coordinate
+          rw [← mul_assoc, mps (fun z => m (η z)) (fun z => c (η z)) (σ x),
+            mps _ (fun z => c (η z)) y]
+          refine Finset.prod_congr rfl fun z _ => ?_
+          by_cases h1 : z = σ x
+          · subst h1; simp [h]
+          · by_cases h2 : z = y
+            · subst h2; simp [h1]
+            · simp [h1, h2],
+        sp (fun z b => if z = σ x then m b * c b else if z = y then m b * c b else m b),
+        Finset.prod_eq_zero (Finset.mem_univ (σ x)) (by simp [hc]), mul_zero]
+  · intro I _ r σ n
+    let L : Matrix (Config V) (Config V) ℝ := jump r (fun i (η : Config V) => η ∘ σ i)
+    let Q : Matrix V V ℝ := jump r (fun i (x : V) => σ i x)
+    change (L ^ n * coordinate ρ : Matrix (Config V) V ℝ) = coordinate ρ * Qᵀ ^ n
+    have h1 : (L * coordinate ρ : Matrix (Config V) V ℝ) = coordinate ρ * Qᵀ := by
+      refine Matrix.ext fun η x => ?_
+      change (∑ η', L η η' * c (η' x)) = ∑ y, c (η y) * Q x y
+      simp only [L, Q, jump, Finset.sum_mul, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      conv_rhs => rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      simp only [mul_sub, sub_mul, mul_one, mul_zero, mul_ite, ite_mul, zero_mul,
+        Finset.sum_sub_distrib, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte, Function.comp_apply]
+      ring
+    induction n with
+    | zero => simp only [pow_zero]; exact (Matrix.one_mul _).trans (Matrix.mul_one _).symm
+    | succ n ih =>
+      simp only [pow_succ]
+      exact (Matrix.mul_assoc (L ^ n) L (coordinate ρ)).trans <|
+        (congrArg (fun M : Matrix (Config V) V ℝ => L ^ n * M) h1).trans <|
+          (Matrix.mul_assoc (L ^ n) (coordinate ρ) Qᵀ).symm.trans <|
+            (congrArg (fun M : Matrix (Config V) V ℝ => M * Qᵀ) ih).trans
+              (Matrix.mul_assoc (coordinate ρ) (Qᵀ ^ n) Qᵀ)
