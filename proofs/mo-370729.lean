@@ -4,161 +4,84 @@ open CategoryTheory Limits MonoidalCategory CartesianMonoidalCategory
 
 namespace OMA.P_mo_370729
 
-private structure SierpPt where
-  val : Bool
+private structure S where v : Bool
+private instance : TopologicalSpace S := TopologicalSpace.generateFrom {{⟨true⟩}}
 
-private instance : TopologicalSpace SierpPt :=
-  TopologicalSpace.generateFrom {{⟨true⟩}}
-
-private def Sierp : TopCat.{0} := TopCat.of SierpPt
-
-private lemma continuous_sierp {Y : Type*} [TopologicalSpace Y] {f : Y → SierpPt}
-    (hf : IsOpen (f ⁻¹' {⟨true⟩})) : Continuous f :=
-  continuous_generateFrom_iff.mpr fun _ h => h ▸ hf
-
-private noncomputable def xi (n : ℕ) : ℝ := Real.sqrt 2 / (n + 1 : ℝ)
-
-private lemma rat_sub_xi_ne_zero (n : ℕ) (x : ℚ) : (x : ℝ) - xi n ≠ 0 := by
-  intro h
-  have h1 : Real.sqrt 2 = ((x * (n + 1 : ℚ) : ℚ) : ℝ) := by
-    have hn : (n + 1 : ℝ) ≠ 0 := by positivity
-    have hx : (x : ℝ) = Real.sqrt 2 / (n + 1 : ℝ) := sub_eq_zero.mp h
-    push_cast
-    rw [hx, div_mul_cancel₀ _ hn]
-  exact irrational_sqrt_two.ne_rat (x * (n + 1 : ℚ)) h1
-
-private def slice (n : ℕ) : Set (ℚ × ℝ) :=
-  {p | p.2 = (n + 1 : ℝ) + |(p.1 : ℝ) - xi n| ∧ |(p.1 : ℝ) - xi n| ≤ 1 / 2}
-
-private def badSet : Set (ℚ × ℝ) := ⋃ n : ℕ, slice n
-
-private lemma isClosed_badSet : IsClosed badSet := by
-  rw [← isOpen_compl_iff, isOpen_iff_forall_mem_open]
-  intro p₀ hp₀
-  obtain ⟨N, hN⟩ := exists_nat_gt p₀.2
-  have hcl : ∀ n, IsClosed (slice n) := fun n => by
-    have h1 : Continuous fun p : ℚ × ℝ => |(p.1 : ℝ) - xi n| :=
-      ((Rat.continuous_coe_real.comp continuous_fst).sub continuous_const).abs
-    exact (isClosed_eq continuous_snd (continuous_const.add h1)).inter
-      (isClosed_le h1 continuous_const)
-  let U : Set (ℚ × ℝ) := ((Set.univ : Set ℚ) ×ˢ Set.Iio (N + 1 : ℝ)) \ ⋃ n ∈ Finset.range N, slice n
-  refine ⟨U, ?_, (isOpen_univ.prod isOpen_Iio).sdiff (isClosed_biUnion_finset fun n _ => hcl n),
-    ⟨⟨Set.mem_univ _, by rw [Set.mem_Iio]; linarith⟩, fun h => hp₀ ?_⟩⟩
-  · rintro p ⟨⟨_, hpN⟩, hnot⟩ hbad
-    obtain ⟨n, hn⟩ := Set.mem_iUnion.mp hbad
-    apply hnot
-    refine Set.mem_iUnion₂.mpr ⟨n, Finset.mem_range.mpr ?_, hn⟩
-    by_contra! hle
-    have h1 : (N + 1 : ℝ) ≤ (n + 1 : ℝ) := by exact_mod_cast Nat.succ_le_succ hle
-    have h2 : 0 ≤ |(p.1 : ℝ) - xi n| := abs_nonneg _
-    rw [Set.mem_Iio] at hpN
-    linarith [hn.1]
-  · obtain ⟨n, _, hn⟩ := Set.mem_iUnion₂.mp h
-    exact Set.mem_iUnion.mpr ⟨n, hn⟩
-
-private lemma int_notMem_badSet (q : ℚ) (m : ℤ) : (q, (m : ℝ)) ∉ badSet := by
-  intro h
-  obtain ⟨n, heq, hle⟩ := Set.mem_iUnion.mp h
-  have hpos : 0 < |(q : ℝ) - xi n| := abs_pos.mpr (rat_sub_xi_ne_zero n q)
-  have h1 : (n + 1 : ℤ) < m := by exact_mod_cast (show ((n + 1 : ℤ) : ℝ) < m by push_cast; linarith)
-  have h2 : m < (n + 1 : ℤ) + 1 := by exact_mod_cast (show (m : ℝ) < ((n + 1 : ℤ) + 1 : ℤ) by push_cast; linarith)
-  omega
-
-private lemma not_preservesColimits_tensorLeft_rat :
-    ¬ PreservesColimits (tensorLeft (TopCat.of ℚ)) := by
+private lemma not_closed_rat (h : Closed (TopCat.of ℚ)) : False := by
   classical
-  intro hPres
-  let A : TopCat.{0} := TopCat.of ℤ
-  let B : TopCat.{0} := TopCat.of ℝ
-  let f₀ : A ⟶ B := TopCat.ofHom ⟨((↑) : ℤ → ℝ), continuous_of_discreteTopology⟩
-  let g₀ : A ⟶ B := TopCat.ofHom (ContinuousMap.const ℤ (0 : ℝ))
-  let hc' := isColimitCoforkMapOfIsColimit (tensorLeft (TopCat.of ℚ)) (coequalizer.condition f₀ g₀)
-    (coequalizerIsCoequalizer f₀ g₀)
-  let φ : TopCat.of ℚ ⊗ B ⟶ Sierp := TopCat.ofHom
-    ⟨fun p => ⟨decide (p ∉ badSet)⟩, continuous_sierp (by
-      have hpre : (fun p : ℚ × ℝ => (⟨decide (p ∉ badSet)⟩ : SierpPt)) ⁻¹' {⟨true⟩} = badSetᶜ := by
-        ext p; simp
-      rw [hpre]; exact isClosed_badSet.isOpen_compl)⟩
-  have heq : (TopCat.of ℚ ◁ f₀) ≫ φ = (TopCat.of ℚ ◁ g₀) ≫ φ := by
-    ext ⟨q, m⟩
-    have h1 : decide ((q, (m : ℝ)) ∉ badSet) = true := decide_eq_true (int_notMem_badSet q m)
-    have h2 : decide ((q, (0 : ℝ)) ∉ badSet) = true := decide_eq_true (by simpa using int_notMem_badSet q 0)
-    change (⟨decide ((q, (m : ℝ)) ∉ badSet)⟩ : SierpPt) = ⟨decide ((q, (0 : ℝ)) ∉ badSet)⟩
-    rw [h1, h2]
-  let ψ : TopCat.of ℚ ⊗ coequalizer f₀ g₀ ⟶ Sierp := hc'.desc (Cofork.ofπ φ heq)
-  have hfac : (TopCat.of ℚ ◁ coequalizer.π f₀ g₀) ≫ ψ = φ :=
-    hc'.fac (Cofork.ofπ φ heq) WalkingParallelPair.one
-  have hψ_apply : ∀ (q : ℚ) (y : ℝ), ψ (q, coequalizer.π f₀ g₀ y) = ⟨decide ((q, y) ∉ badSet)⟩ :=
-    fun q y => congrArg (fun k : TopCat.of ℚ ⊗ B ⟶ Sierp => k (q, y)) hfac
-  have hopen : IsOpen (ψ ⁻¹' ({SierpPt.mk true} : Set Sierp)) :=
-    (TopologicalSpace.isOpen_generateFrom_of_mem
-      (Set.mem_singleton ({SierpPt.mk true} : Set SierpPt))).preimage ψ.hom.continuous
-  have hψ0 : (0, coequalizer.π f₀ g₀ 0) ∈ ψ ⁻¹' ({⟨true⟩} : Set Sierp) := by
-    change ψ (0, coequalizer.π f₀ g₀ 0) = ⟨true⟩
-    rw [hψ_apply]
-    exact congrArg SierpPt.mk (decide_eq_true (by simpa using int_notMem_badSet 0 0))
-  obtain ⟨U, O, hU, hO, h0U, hπ0O, hUO⟩ := isOpen_prod_iff.mp hopen 0 (coequalizer.π f₀ g₀ 0) hψ0
-  obtain ⟨δ, hδpos, hδ⟩ := Metric.isOpen_iff.mp hU 0 h0U
-  obtain ⟨n, hn⟩ := exists_nat_gt (2 * Real.sqrt 2 / δ)
-  have hxi_lt : xi n < δ / 2 := by
-    have hn1 : (0 : ℝ) < n + 1 := by positivity
-    rw [xi, div_lt_div_iff₀ hn1 two_pos]
-    have := (div_lt_iff₀ hδpos).mp hn
-    nlinarith
-  have hπn1 : coequalizer.π f₀ g₀ (n + 1 : ℝ) = coequalizer.π f₀ g₀ 0 := by
-    have := congrArg (fun k : A ⟶ coequalizer f₀ g₀ => k ((n + 1 : ℕ) : ℤ))
-      (coequalizer.condition f₀ g₀)
-    simpa [f₀, g₀] using this
-  have hpreO : IsOpen (coequalizer.π f₀ g₀ ⁻¹' O) := hO.preimage (coequalizer.π f₀ g₀).hom.continuous
-  obtain ⟨r, hrpos, hr⟩ := Metric.isOpen_iff.mp hpreO (n + 1 : ℝ) (by rw [Set.mem_preimage, hπn1]; exact hπ0O)
-  let ε : ℝ := min (min r (1 / 2)) (δ / 2)
-  have hεpos : 0 < ε := lt_min (lt_min hrpos (by norm_num)) (half_pos hδpos)
-  obtain ⟨_, ⟨q, rfl⟩, hx⟩ :=
-    Metric.mem_closure_iff.mp ((Rat.denseRange_cast (𝕜 := ℝ)).closure_range ▸ Set.mem_univ (xi n)) ε hεpos
-  have hq_dist : |(q : ℝ) - xi n| < ε := by simpa [Real.dist_eq, abs_sub_comm] using hx
-  have hq_r : |(q : ℝ) - xi n| < r := hq_dist.trans_le ((min_le_left _ _).trans (min_le_left _ _))
-  have hq_half : |(q : ℝ) - xi n| ≤ 1 / 2 :=
-    (hq_dist.trans_le ((min_le_left _ _).trans (min_le_right _ _))).le
-  have hq_δ : |(q : ℝ) - xi n| < δ / 2 := hq_dist.trans_le (min_le_right _ _)
-  have hqU : q ∈ U := hδ (by
-    rw [Metric.mem_ball, dist_zero_right]
-    have hnorm : ‖q‖ = |(q : ℝ)| := (Real.ext_cauchy rfl).symm
-    have hxi0 : 0 ≤ xi n := by dsimp [xi]; positivity
-    have habs : |(q : ℝ)| ≤ |(q : ℝ) - xi n| + |xi n| := by
-      simpa [sub_add_cancel] using abs_add_le ((q : ℝ) - xi n) (xi n)
-    rw [abs_of_nonneg hxi0] at habs
-    linarith)
-  let y : ℝ := (n + 1 : ℝ) + |(q : ℝ) - xi n|
-  have hyO : coequalizer.π f₀ g₀ y ∈ O := hr (by
-    rw [Metric.mem_ball, Real.dist_eq]
-    simpa [y, abs_of_nonneg (abs_nonneg _)] using hq_r)
-  have hmem : ψ (q, coequalizer.π f₀ g₀ y) = ⟨true⟩ := hUO (Set.mk_mem_prod hqU hyO)
-  rw [hψ_apply] at hmem
-  exact of_decide_eq_true (congrArg SierpPt.val hmem) (Set.mem_iUnion.mpr ⟨n, rfl, hq_half⟩)
+  let E := (ihom (TopCat.of ℚ)).obj (TopCat.of S)
+  let ev : TopCat.of ℚ ⊗ E ⟶ TopCat.of S := h.adj.counit.app (TopCat.of S)
+  have mk (Z : TopCat.{0}) (Ω : Set (ℚ × Z)) (hΩ : IsOpen Ω) :
+      ∃ g : Z ⟶ E, ∀ q z, ev (q, g z) = ⟨decide ((q, z) ∈ Ω)⟩ := by
+    let f : TopCat.of ℚ ⊗ Z ⟶ TopCat.of S :=
+      TopCat.ofHom ⟨fun p => ⟨decide (p ∈ Ω)⟩, continuous_generateFrom_iff.mpr fun _ h =>
+        h ▸ by convert hΩ; ext p; simp⟩
+    refine ⟨h.adj.homEquiv Z _ f, fun q z => ?_⟩
+    exact congrArg (fun k : TopCat.of ℚ ⊗ Z ⟶ TopCat.of S => k (q, z))
+      ((h.adj.homEquiv_symm_apply _ _ _).symm.trans (Equiv.symm_apply_apply _ f))
+  obtain ⟨g₀, hg₀⟩ := mk (TopCat.of PUnit) Set.univ isOpen_univ
+  obtain ⟨V, W, hV, hW, h0V, hpW, hVW⟩ := isOpen_prod_iff.mp
+    ((TopologicalSpace.isOpen_generateFrom_of_mem (Set.mem_singleton ({S.mk true} : Set S))).preimage
+      ev.hom.continuous)
+    0 (g₀ PUnit.unit) (show ev (0, g₀ PUnit.unit) = ⟨true⟩ by simpa using hg₀ 0 PUnit.unit)
+  obtain ⟨δ, hδ, hVδ⟩ := Metric.isOpen_iff.mp hV 0 h0V
+  obtain ⟨n, hn⟩ := exists_nat_gt (Real.sqrt 2 / δ)
+  let ξ : ℝ := Real.sqrt 2 / (n + 1 : ℝ)
+  have hξ : 0 < ξ ∧ ξ < δ := ⟨by positivity,
+    (div_lt_iff₀ (by positivity)).mpr (by nlinarith [(div_lt_iff₀ hδ).mp hn, Real.sqrt_nonneg 2])⟩
+  have hirr (q : ℚ) : (q : ℝ) ≠ ξ := fun hq => irrational_sqrt_two.ne_rat (q * (n + 1 : ℚ)) <| by
+    push_cast; rw [hq, div_mul_cancel₀ _ (by positivity)]
+  obtain ⟨g, hg⟩ := mk (TopCat.of ℝ) {p | |p.2| < |(p.1 : ℝ) - ξ|} <|
+    isOpen_lt (continuous_abs.comp continuous_snd)
+      (continuous_abs.comp ((Rat.continuous_coe_real.comp continuous_fst).sub continuous_const))
+  have hg0 : g 0 = g₀ PUnit.unit := by
+    let c0 : TopCat.of PUnit ⟶ TopCat.of ℝ := TopCat.ofHom (ContinuousMap.const PUnit 0)
+    have h1 : (h.adj.homEquiv (TopCat.of PUnit) (TopCat.of S)).symm (c0 ≫ g) =
+        (h.adj.homEquiv (TopCat.of PUnit) (TopCat.of S)).symm g₀ := by
+      ext ⟨q, u⟩
+      change ev (q, g 0) = ev (q, g₀ u)
+      rw [hg, hg₀]
+      simp [abs_pos.mpr (sub_ne_zero.mpr (hirr q))]
+    exact congrArg (fun k : TopCat.of PUnit ⟶ E => k PUnit.unit)
+      ((h.adj.homEquiv (TopCat.of PUnit) (TopCat.of S)).symm.injective h1)
+  obtain ⟨r, hr, hgr⟩ := Metric.isOpen_iff.mp (hW.preimage g.hom.continuous) 0
+    (show g 0 ∈ W from hg0.symm ▸ hpW)
+  have hrW : g (r / 2) ∈ W := hgr <| by
+    rw [Metric.mem_ball, Real.dist_eq, sub_zero, abs_of_pos (half_pos hr)]; linarith
+  obtain ⟨_, ⟨q, rfl⟩, hq⟩ := Metric.mem_closure_iff.mp
+    ((Rat.denseRange_cast (𝕜 := ℝ)).closure_range ▸ Set.mem_univ ξ)
+    (min (r / 2) (min ξ (δ - ξ))) (lt_min (half_pos hr) (lt_min hξ.1 (sub_pos.mpr hξ.2)))
+  have hq' : |(q : ℝ) - ξ| < min (r / 2) (min ξ (δ - ξ)) := by
+    simpa [Real.dist_eq, abs_sub_comm] using hq
+  have hqV : q ∈ V := hVδ <| by
+    rw [Metric.mem_ball, dist_zero_right, show ‖q‖ = |(q : ℝ)| from (Real.ext_cauchy rfl).symm, abs_lt]
+    have h1 := abs_lt.mp (hq'.trans_le ((min_le_right _ _).trans (min_le_left _ _)))
+    have h2 := abs_lt.mp (hq'.trans_le ((min_le_right _ _).trans (min_le_right _ _)))
+    constructor <;> linarith
+  have hlt : |r / 2| < |(q : ℝ) - ξ| := of_decide_eq_true <| congrArg S.v <|
+    (hg q (r / 2)).symm.trans (hVW (Set.mk_mem_prod hqV hrW))
+  rw [abs_of_pos (half_pos hr)] at hlt
+  exact not_lt_of_ge (hq'.le.trans (min_le_left _ _)) hlt
 
-private lemma unitInterval_closed : Nonempty (Closed (TopCat.of (Set.Icc (0 : ℝ) 1))) := by
+private lemma unitInterval_closed : Nonempty (Closed (TopCat.of (Set.Icc (0 : ℝ) 1))) :=
   let I₀ : TopCat.{0} := TopCat.of (Set.Icc (0 : ℝ) 1)
-  let R : TopCat.{0} ⥤ TopCat.{0} :=
-    { obj := fun Y => TopCat.of C(I₀, Y)
-      map := fun f => TopCat.ofHom ⟨f.hom.comp, ContinuousMap.continuous_postcomp f.hom⟩ }
-  exact ⟨⟨R, Adjunction.mkOfHomEquiv
-    { homEquiv := fun Z Y =>
-        { toFun := fun f => TopCat.ofHom (ContinuousMap.curry (f.hom.comp ⟨Prod.swap, continuous_swap⟩))
-          invFun := fun g => TopCat.ofHom ((ContinuousMap.uncurry g.hom).comp ⟨Prod.swap, continuous_swap⟩)
-          left_inv := fun _ => by ext ⟨_, _⟩; rfl
-          right_inv := fun _ => by ext _ _; rfl }
-      homEquiv_naturality_left_symm := fun _ _ => by ext ⟨_, _⟩; rfl
-      homEquiv_naturality_right := fun _ _ => by ext _ _; rfl }⟩⟩
+  ⟨⟨{ obj := fun Y => TopCat.of C(I₀, Y)
+      map := fun f => TopCat.ofHom ⟨f.hom.comp, ContinuousMap.continuous_postcomp f.hom⟩ },
+    Adjunction.mkOfHomEquiv
+      { homEquiv := fun _ _ =>
+          { toFun := fun f => TopCat.ofHom (ContinuousMap.curry (f.hom.comp ⟨Prod.swap, continuous_swap⟩))
+            invFun := fun g => TopCat.ofHom ((ContinuousMap.uncurry g.hom).comp ⟨Prod.swap, continuous_swap⟩)
+            left_inv := fun _ => by ext ⟨_, _⟩; rfl
+            right_inv := fun _ => by ext _ _; rfl }
+        homEquiv_naturality_left_symm := fun _ _ => by ext ⟨_, _⟩; rfl
+        homEquiv_naturality_right := fun _ _ => by ext _ _; rfl }⟩⟩
 
 private lemma over_punit_not_monoidalClosed
     [CartesianMonoidalCategory (Over (TopCat.of PUnit.{1}))] :
-    IsEmpty (MonoidalClosed (Over (TopCat.of PUnit.{1}))) := by
-  refine ⟨fun h => ?_⟩
+    IsEmpty (MonoidalClosed (Over (TopCat.of PUnit.{1}))) := ⟨fun h => by
   let e : Over (TopCat.of PUnit.{1}) ≌ TopCat.{0} :=
     Over.equivalenceOfIsTerminal TopCat.isTerminalPUnit.{0}
   let X₀ := e.inverse.obj (TopCat.of ℚ)
-  have _ : PreservesColimits (tensorLeft X₀) :=
-    Adjunction.leftAdjoint_preservesColimits (h.closed X₀).adj
   let _ : e.functor.Monoidal := Functor.Monoidal.ofChosenFiniteProducts e.functor
   have hiso : tensorLeft (TopCat.of ℚ) ≅ e.inverse ⋙ tensorLeft X₀ ⋙ e.functor :=
     NatIso.ofComponents
@@ -173,16 +96,13 @@ private lemma over_punit_not_monoidalClosed
           tensorHom_comp_tensorHom, Category.id_comp, Category.comp_id,
           show f ≫ (e.counitIso.symm.app Y₂).hom = _ from e.counitIso.symm.hom.naturality f]
         rfl)
-  have _ : PreservesColimits (e.inverse ⋙ tensorLeft X₀ ⋙ e.functor) :=
-    comp_preservesColimits e.inverse (tensorLeft X₀ ⋙ e.functor)
-  exact not_preservesColimits_tensorLeft_rat (preservesColimits_of_natIso hiso.symm)
+  exact not_closed_rat ⟨_, ((e.symm.toAdjunction.comp (h.closed X₀).adj).comp e.toAdjunction).ofNatIsoLeft hiso.symm⟩⟩
 
 end OMA.P_mo_370729
 
 open CategoryTheory MonoidalCategory CartesianMonoidalCategory OMA.P_mo_370729 in
-theorem OMA.solution : type_of% @OMA.S_mo_370729.main := by
-  refine ⟨⟨fun h => not_preservesColimits_tensorLeft_rat
-      (Adjunction.leftAdjoint_preservesColimits (h.closed (TopCat.of ℚ)).adj)⟩,
+theorem OMA.solution : type_of% @OMA.S_mo_370729.main :=
+  ⟨⟨fun h => not_closed_rat (h.closed _)⟩,
     ⟨TopCat.of PUnit.{1}, @over_punit_not_monoidalClosed
       (CartesianMonoidalCategory.ofHasFiniteProducts (C := Over (TopCat.of PUnit.{1})))⟩,
     unitInterval_closed⟩
