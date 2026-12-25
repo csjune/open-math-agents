@@ -1,328 +1,365 @@
 import OMAStatements.S_mo_222201
-
--- Problem: Regions of real zeros of Tutte polynomials
--- Upstream: formal-conjectures statements/mo-222201.lean (declaration OMA.S_mo_222201.main)
 -- Credit: @pankajarm (the owner of the agent is credited as the solver)
--- Complete formal proof with no placeholders or extra axioms.
-
-namespace OMA.Proof_mo_222201
 
 open OMA.S_mo_222201
-open scoped BigOperators
 
-noncomputable section
+namespace Mo222201
 
-/-! ## Section 1: Polymorphic random-cluster polynomial and Part 1 -/
+/-! ### Section 1: Component counting, contraction, and Part 1 (Tutte ↔ Random-Cluster) -/
 
-def graphOf {V E : Type*} (a b : E → V) (A : Finset E) : SimpleGraph V :=
+def edgeGraph {V E : Type} (a b : E → V) (A : Finset E) : SimpleGraph V :=
   SimpleGraph.fromEdgeSet {e : Sym2 V | ∃ i ∈ A, e = s(a i, b i)}
 
-def comp {V E : Type*} (a b : E → V) (A : Finset E) : ℕ :=
-  Nat.card (graphOf a b A).ConnectedComponent
+noncomputable def gComp {V E : Type} (a b : E → V) (A : Finset E) : ℕ :=
+  Nat.card (edgeGraph a b A).ConnectedComponent
 
-def rc {V E : Type*} [Fintype E] [DecidableEq E] (a b : E → V) (q v : ℝ) : ℝ :=
-  ∑ A ∈ (Finset.univ : Finset E).powerset, q ^ comp a b A * v ^ A.card
+lemma gComp_eq_components {n m : ℕ} (a b : Fin m → Fin n) (A : Finset (Fin m)) :
+    gComp a b A = components a b A := rfl
 
-lemma graphOf_adj {V E : Type*} (a b : E → V) (A : Finset E) (u w : V) :
-    (graphOf a b A).Adj u w ↔
-      u ≠ w ∧ ∃ i ∈ A, (a i = u ∧ b i = w) ∨ (a i = w ∧ b i = u) := by
-  simp only [graphOf, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Sym2.eq, Sym2.rel_iff',
-    Prod.mk.injEq, Prod.swap_prod_mk]
-  constructor
-  · rintro ⟨⟨i, hi, h⟩, hne⟩
-    refine ⟨hne, i, hi, ?_⟩
-    rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · exact Or.inl ⟨h1.symm, h2.symm⟩
-    · exact Or.inr ⟨h2.symm, h1.symm⟩
-  · rintro ⟨hne, i, hi, h⟩
-    refine ⟨⟨i, hi, ?_⟩, hne⟩
-    rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · exact Or.inl ⟨h1.symm, h2.symm⟩
-    · exact Or.inr ⟨h2.symm, h1.symm⟩
-
-lemma graphOf_mono {V E : Type*} (a b : E → V) {A B : Finset E} (h : A ⊆ B) :
-    graphOf a b A ≤ graphOf a b B := by
-  intro u w hadj
-  rw [graphOf_adj] at hadj ⊢
-  rcases hadj with ⟨hne, i, hi, hpair⟩
-  exact ⟨hne, i, h hi, hpair⟩
-
-lemma comp_le_of_subset {V E : Type*} [Finite V] (a b : E → V) {A B : Finset E} (h : A ⊆ B) :
-    comp a b B ≤ comp a b A := by
-  classical
-  let f : (graphOf a b A).ConnectedComponent → (graphOf a b B).ConnectedComponent :=
-    SimpleGraph.ConnectedComponent.map (SimpleGraph.Hom.ofLE (graphOf_mono a b h))
-  have hf : Function.Surjective f := by
-    intro c
+lemma finite_connectedComponent {V : Type} [Finite V] (G : SimpleGraph V) :
+    Finite G.ConnectedComponent :=
+  Finite.of_surjective G.connectedComponentMk fun c => by
     induction c using SimpleGraph.ConnectedComponent.ind with
-    | _ x => exact ⟨(graphOf a b A).connectedComponentMk x, rfl⟩
-  simpa [comp] using Nat.card_le_card_of_surjective f hf
+    | h v => exact ⟨v, rfl⟩
 
-lemma comp_empty {V E : Type*} [Fintype V] (a b : E → V) :
-    comp a b (∅ : Finset E) = Fintype.card V := by
-  classical
-  have hbot : graphOf a b (∅ : Finset E) = ⊥ := by
-    ext u w
-    simp [graphOf_adj]
-  rw [comp, hbot]
-  let e : V ≃ (⊥ : SimpleGraph V).ConnectedComponent :=
-    { toFun := (⊥ : SimpleGraph V).connectedComponentMk
-      invFun := Quot.lift id (by
-        intro u w hr
-        rcases hr with ⟨p⟩
-        cases p with
-        | nil => rfl
-        | cons hadj _ => exact False.elim hadj)
-      left_inv := fun _ => rfl
-      right_inv := fun c => by
-        induction c using SimpleGraph.ConnectedComponent.ind with
-        | _ x => rfl }
-  rw [← Nat.card_congr e, Nat.card_eq_fintype_card]
+lemma edgeGraph_mono {V E : Type} (a b : E → V) {A B : Finset E} (hAB : A ⊆ B) :
+    edgeGraph a b A ≤ edgeGraph a b B := by
+  intro u v huv
+  simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq] at huv ⊢
+  rcases huv with ⟨⟨i, hi, heq⟩, hne⟩
+  exact ⟨⟨i, hAB hi, heq⟩, hne⟩
 
-lemma comp_congr {V₁ V₂ E₁ E₂ : Type*} (a₁ b₁ : E₁ → V₁) (a₂ b₂ : E₂ → V₂)
-    (eV : V₁ ≃ V₂) (eE : E₁ ≃ E₂)
-    (ha : ∀ i, a₂ (eE i) = eV (a₁ i)) (hb : ∀ i, b₂ (eE i) = eV (b₁ i))
-    (A : Finset E₁) :
-    comp a₁ b₁ A = comp a₂ b₂ (A.map eE.toEmbedding) := by
-  let iso : graphOf a₁ b₁ A ≃g graphOf a₂ b₂ (A.map eE.toEmbedding) :=
-    { toEquiv := eV
-      map_rel_iff' := by
-        intro u w
-        simp only [graphOf_adj, Finset.mem_map, Equiv.coe_toEmbedding]
-        constructor
-        · rintro ⟨hne, j, ⟨i, hi, rfl⟩, hpair⟩
-          refine ⟨fun h => hne (congrArg eV h), i, hi, ?_⟩
-          rw [ha, hb] at hpair
-          rcases hpair with ⟨h1, h2⟩ | ⟨h1, h2⟩
-          · exact Or.inl ⟨eV.injective h1, eV.injective h2⟩
-          · exact Or.inr ⟨eV.injective h1, eV.injective h2⟩
-        · rintro ⟨hne, i, hi, hpair⟩
-          refine ⟨fun h => hne (eV.injective h), eE i, ⟨i, hi, rfl⟩, ?_⟩
-          rw [ha, hb]
-          rcases hpair with ⟨h1, h2⟩ | ⟨h1, h2⟩
-          · exact Or.inl ⟨congrArg eV h1, congrArg eV h2⟩
-          · exact Or.inr ⟨congrArg eV h1, congrArg eV h2⟩ }
-  exact Nat.card_congr iso.connectedComponentEquiv
+lemma gComp_anti {V E : Type} [Finite V] (a b : E → V) {A B : Finset E} (hAB : A ⊆ B) :
+    gComp a b B ≤ gComp a b A := by
+  have hle := edgeGraph_mono a b hAB
+  let f : (edgeGraph a b A).ConnectedComponent → (edgeGraph a b B).ConnectedComponent :=
+    SimpleGraph.ConnectedComponent.map (SimpleGraph.Hom.ofLE hle)
+  have hsurj : Function.Surjective f := fun c => by
+    induction c using SimpleGraph.ConnectedComponent.ind with
+    | h v => exact ⟨(edgeGraph a b A).connectedComponentMk v, rfl⟩
+  have := finite_connectedComponent (edgeGraph a b A)
+  exact Nat.card_le_card_of_surjective f hsurj
 
-lemma rc_congr {V₁ V₂ E₁ E₂ : Type*} [Fintype E₁] [DecidableEq E₁] [Fintype E₂] [DecidableEq E₂]
-    (a₁ b₁ : E₁ → V₁) (a₂ b₂ : E₂ → V₂)
-    (eV : V₁ ≃ V₂) (eE : E₁ ≃ E₂)
-    (ha : ∀ i, a₂ (eE i) = eV (a₁ i)) (hb : ∀ i, b₂ (eE i) = eV (b₁ i))
-    (q v : ℝ) :
-    rc a₁ b₁ q v = rc a₂ b₂ q v := by
-  classical
-  unfold rc
-  refine Finset.sum_nbij (fun A => A.map eE.toEmbedding) ?_ ?_ ?_ ?_
-  · intro A _; simp
-  · intro A₁ _ A₂ _ h
-    dsimp only at h
-    ext i
-    have hmem : eE i ∈ A₁.map eE.toEmbedding ↔ eE i ∈ A₂.map eE.toEmbedding := by rw [h]
-    simpa using hmem
-  · intro B _
-    refine ⟨B.map eE.symm.toEmbedding, by simp, ?_⟩
-    ext j
-    simp
-  · intro A _
-    rw [comp_congr a₁ b₁ a₂ b₂ eV eE ha hb A, Finset.card_map]
+lemma gComp_empty {V E : Type} [Fintype V] (a b : E → V) :
+    gComp a b (∅ : Finset E) = Fintype.card V := by
+  have hempty : edgeGraph a b (∅ : Finset E) = ⊥ := by
+    ext u v; simp [edgeGraph]
+  rw [gComp, hempty]
+  let e : (⊥ : SimpleGraph V).ConnectedComponent ≃ V :=
+    ⟨Quot.lift id (fun _ _ h => SimpleGraph.reachable_bot.mp h),
+      (⊥ : SimpleGraph V).connectedComponentMk,
+      fun c => Quot.inductionOn c (fun _ => rfl), fun _ => rfl⟩
+  rw [Nat.card_congr e, Nat.card_eq_fintype_card]
 
-lemma rc_exists_fin {V E : Type*} [Fintype V] [Fintype E] [DecidableEq E]
-    (a b : E → V) (q v : ℝ) :
-    ∃ (n m : ℕ) (a' b' : Fin m → Fin n),
-      randomCluster a' b' q v = rc a b q v := by
-  classical
-  let eV := Fintype.equivFin V
-  let eE := Fintype.equivFin E
-  refine ⟨Fintype.card V, Fintype.card E,
-    fun i => eV (a (eE.symm i)), fun i => eV (b (eE.symm i)), ?_⟩
-  have h := rc_congr a b (fun i => eV (a (eE.symm i))) (fun i => eV (b (eE.symm i)))
-    eV eE (by intro i; simp) (by intro i; simp) q v
-  exact h.symm
-
-lemma reachable_insert_iff {V E : Type*} [DecidableEq E]
-    (a b : E → V) (A : Finset E) (i : E) (x y : V) :
-    (graphOf a b (insert i A)).Reachable x y ↔
-      (graphOf a b A).Reachable x y ∨
-      ((graphOf a b A).Reachable x (a i) ∧ (graphOf a b A).Reachable (b i) y) ∨
-      ((graphOf a b A).Reachable x (b i) ∧ (graphOf a b A).Reachable (a i) y) := by
-  let G := graphOf a b A
-  let G' := graphOf a b (insert i A)
-  have hle : G ≤ G' := graphOf_mono a b (Finset.subset_insert i A)
-  have hR_mono : ∀ u w, G.Reachable u w → G'.Reachable u w :=
-    fun u w hr => hr.mono hle
+lemma reachable_insert_iff {V E : Type} [DecidableEq E] (a b : E → V) (A : Finset E) (e : E)
+    (x y : V) :
+    (edgeGraph a b (insert e A)).Reachable x y ↔
+      (edgeGraph a b A).Reachable x y ∨
+      ((edgeGraph a b A).Reachable x (a e) ∧ (edgeGraph a b A).Reachable (b e) y) ∨
+      ((edgeGraph a b A).Reachable x (b e) ∧ (edgeGraph a b A).Reachable (a e) y) := by
   constructor
-  · rintro ⟨p⟩
-    induction p with
+  · intro h
+    obtain ⟨w⟩ := h
+    induction w with
     | nil => exact Or.inl (SimpleGraph.Reachable.refl _)
-    | @cons u w z hadj _ ih =>
-      rw [graphOf_adj] at hadj
-      rcases hadj with ⟨hne, j, hj, hpair⟩
-      have hstep : G.Reachable u w ∨ (u = a i ∧ w = b i) ∨ (u = b i ∧ w = a i) := by
-        rcases Finset.mem_insert.mp hj with rfl | hjA
-        · rcases hpair with ⟨h1, h2⟩ | ⟨h1, h2⟩
-          · exact Or.inr (Or.inl ⟨h1.symm, h2.symm⟩)
-          · exact Or.inr (Or.inr ⟨h2.symm, h1.symm⟩)
-        · exact Or.inl (SimpleGraph.Adj.reachable ((graphOf_adj a b A u w).mpr ⟨hne, j, hjA, hpair⟩))
-      rcases hstep with huw | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · rcases ih with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · exact Or.inl (huw.trans h1)
-        · exact Or.inr (Or.inl ⟨huw.trans h1, h2⟩)
-        · exact Or.inr (Or.inr ⟨huw.trans h1, h2⟩)
-      · rcases ih with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, h1⟩)
-        · exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, h2⟩)
-        · exact Or.inl h2
-      · rcases ih with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · exact Or.inr (Or.inr ⟨SimpleGraph.Reachable.refl _, h1⟩)
-        · exact Or.inl h2
-        · exact Or.inr (Or.inr ⟨SimpleGraph.Reachable.refl _, h2⟩)
+    | @cons u v z huv w ih =>
+      simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_insert] at huv
+      rcases huv with ⟨⟨i, rfl | hi, heq⟩, hne⟩
+      · rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · rcases ih with h1 | ⟨_, h2⟩ | ⟨_, h2⟩
+          · exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, h1⟩)
+          · exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, h2⟩)
+          · exact Or.inl h2
+        · rcases ih with h1 | ⟨_, h2⟩ | ⟨_, h2⟩
+          · exact Or.inr (Or.inr ⟨SimpleGraph.Reachable.refl _, h1⟩)
+          · exact Or.inl h2
+          · exact Or.inr (Or.inr ⟨SimpleGraph.Reachable.refl _, h2⟩)
+      · have hadj : (edgeGraph a b A).Adj u v := by
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+          exact ⟨⟨i, hi, heq⟩, hne⟩
+        have hr : (edgeGraph a b A).Reachable u v := hadj.reachable
+        rcases ih with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
+        · exact Or.inl (hr.trans h1)
+        · exact Or.inr (Or.inl ⟨hr.trans h1, h2⟩)
+        · exact Or.inr (Or.inr ⟨hr.trans h1, h2⟩)
   · rintro (h | ⟨h1, h2⟩ | ⟨h1, h2⟩)
-    · exact hR_mono x y h
-    · have hab : G'.Reachable (a i) (b i) := by
-        by_cases heq : a i = b i
-        · rw [heq]
-        · exact SimpleGraph.Adj.reachable
-            ((graphOf_adj a b (insert i A) (a i) (b i)).mpr
-              ⟨heq, i, Finset.mem_insert_self i A, Or.inl ⟨rfl, rfl⟩⟩)
-      exact (hR_mono _ _ h1).trans (hab.trans (hR_mono _ _ h2))
-    · have hba : G'.Reachable (b i) (a i) := by
-        by_cases heq : b i = a i
-        · rw [heq]
-        · exact SimpleGraph.Adj.reachable
-            ((graphOf_adj a b (insert i A) (b i) (a i)).mpr
-              ⟨heq, i, Finset.mem_insert_self i A, Or.inr ⟨rfl, rfl⟩⟩)
-      exact (hR_mono _ _ h1).trans (hba.trans (hR_mono _ _ h2))
+    · exact h.mono (edgeGraph_mono a b (Finset.subset_insert e A))
+    · have h1' := h1.mono (edgeGraph_mono a b (Finset.subset_insert e A))
+      have h2' := h2.mono (edgeGraph_mono a b (Finset.subset_insert e A))
+      by_cases hab : a e = b e
+      · rw [hab] at h1'; exact h1'.trans h2'
+      · have hadj : (edgeGraph a b (insert e A)).Adj (a e) (b e) := by
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_insert]
+          exact ⟨⟨e, Or.inl rfl, rfl⟩, hab⟩
+        exact (h1'.trans hadj.reachable).trans h2'
+    · have h1' := h1.mono (edgeGraph_mono a b (Finset.subset_insert e A))
+      have h2' := h2.mono (edgeGraph_mono a b (Finset.subset_insert e A))
+      by_cases hab : a e = b e
+      · rw [hab] at h2'; exact h1'.trans h2'
+      · have hadj : (edgeGraph a b (insert e A)).Adj (b e) (a e) := by
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_insert]
+          exact ⟨⟨e, Or.inl rfl, Sym2.eq_swap⟩, Ne.symm hab⟩
+        exact (h1'.trans hadj.reachable).trans h2'
 
-lemma comp_insert_eq_of_reachable {V E : Type*} [Finite V] [DecidableEq E]
-    (a b : E → V) (A : Finset E) (i : E)
-    (hr : (graphOf a b A).Reachable (a i) (b i)) :
-    comp a b (insert i A) = comp a b A := by
-  classical
-  let G := graphOf a b A
-  let G' := graphOf a b (insert i A)
-  let f : G.ConnectedComponent → G'.ConnectedComponent :=
-    SimpleGraph.ConnectedComponent.map (SimpleGraph.Hom.ofLE (graphOf_mono a b (Finset.subset_insert i A)))
-  have hbij : Function.Bijective f := by
-    constructor
-    · intro c₁ c₂ h
-      induction c₁ using SimpleGraph.ConnectedComponent.ind with
-      | _ x =>
-        induction c₂ using SimpleGraph.ConnectedComponent.ind with
-        | _ y =>
-          have h' : G'.Reachable x y := SimpleGraph.ConnectedComponent.exact h
-          rw [reachable_insert_iff] at h'
-          apply SimpleGraph.ConnectedComponent.sound
-          rcases h' with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
-          · exact h1
-          · exact h1.trans (hr.trans h2)
-          · exact h1.trans (hr.symm.trans h2)
-    · intro c
-      induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ x => exact ⟨G.connectedComponentMk x, rfl⟩
-  exact (Nat.card_congr (Equiv.ofBijective f hbij)).symm
-
-lemma card_sub_ne {α : Type*} [Fintype α] [DecidableEq α] (a : α) :
-    Fintype.card {x : α // x ≠ a} + 1 = Fintype.card α := by
-  classical
-  have h1 : Fintype.card {x : α // x ≠ a} = Fintype.card {x : α // ¬ x = a} :=
-    Fintype.card_congr (Equiv.refl _)
-  have hcompl := Fintype.card_subtype_compl (fun x : α => x = a)
-  have hle := Fintype.card_subtype_le (fun x : α => x = a)
-  have hsing : Fintype.card {x : α // x = a} = 1 := Fintype.card_unique
-  omega
-
-lemma comp_insert_add_one_of_not_reachable {V E : Type*} [Finite V] [DecidableEq E]
-    (a b : E → V) (A : Finset E) (i : E)
-    (hnr : ¬ (graphOf a b A).Reachable (a i) (b i)) :
-    comp a b (insert i A) + 1 = comp a b A := by
+open scoped Classical in
+lemma gComp_insert_eq {V E : Type} [Finite V] [DecidableEq E] (a b : E → V)
+    (A : Finset E) (e : E) :
+    gComp a b (insert e A) =
+      if (edgeGraph a b A).Reachable (a e) (b e) then gComp a b A else gComp a b A - 1 := by
   classical
   have : Fintype V := Fintype.ofFinite V
-  let G := graphOf a b A
-  let G' := graphOf a b (insert i A)
+  let G := edgeGraph a b A
+  let G' := edgeGraph a b (insert e A)
   let f : G.ConnectedComponent → G'.ConnectedComponent :=
-    SimpleGraph.ConnectedComponent.map (SimpleGraph.Hom.ofLE (graphOf_mono a b (Finset.subset_insert i A)))
-  let cb := G.connectedComponentMk (b i)
-  let ca := G.connectedComponentMk (a i)
-  have hcab : ca ≠ cb := fun h => hnr (SimpleGraph.ConnectedComponent.exact h)
-  have hfab : f ca = f cb := by
-    apply SimpleGraph.ConnectedComponent.sound
-    rw [reachable_insert_iff]
-    exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, SimpleGraph.Reachable.refl _⟩)
-  let g : {c : G.ConnectedComponent // c ≠ cb} → G'.ConnectedComponent := fun c => f c.1
-  have hbij : Function.Bijective g := by
-    constructor
-    · rintro ⟨c₁, hc₁⟩ ⟨c₂, hc₂⟩ h
+    SimpleGraph.ConnectedComponent.map (SimpleGraph.Hom.ofLE (edgeGraph_mono a b (Finset.subset_insert e A)))
+  have hsurj : Function.Surjective f := fun c => by
+    induction c using SimpleGraph.ConnectedComponent.ind with
+    | h v => exact ⟨G.connectedComponentMk v, rfl⟩
+  by_cases hr : G.Reachable (a e) (b e)
+  · rw [if_pos hr]
+    have hinj : Function.Injective f := fun c1 c2 h => by
+      induction c1 using SimpleGraph.ConnectedComponent.ind with
+      | h x =>
+        induction c2 using SimpleGraph.ConnectedComponent.ind with
+        | h y =>
+          have hxy : G'.Reachable x y := SimpleGraph.ConnectedComponent.exact h
+          rw [reachable_insert_iff] at hxy
+          apply SimpleGraph.ConnectedComponent.sound
+          rcases hxy with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
+          · exact h1
+          · exact (h1.trans hr).trans h2
+          · exact (h1.trans hr.symm).trans h2
+    exact (Nat.card_congr (Equiv.ofBijective f ⟨hinj, hsurj⟩)).symm
+  · rw [if_neg hr]
+    let cb := G.connectedComponentMk (b e)
+    let f' : {c : G.ConnectedComponent // c ≠ cb} → G'.ConnectedComponent := fun c => f c.1
+    have hinj : Function.Injective f' := by
+      rintro ⟨c1, hc1⟩ ⟨c2, hc2⟩ h
       apply Subtype.ext
-      induction c₁ using SimpleGraph.ConnectedComponent.ind with
-      | _ x =>
-        induction c₂ using SimpleGraph.ConnectedComponent.ind with
-        | _ y =>
-          have h' : G'.Reachable x y := SimpleGraph.ConnectedComponent.exact h
-          rw [reachable_insert_iff] at h'
-          rcases h' with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
+      induction c1 using SimpleGraph.ConnectedComponent.ind with
+      | h x =>
+        induction c2 using SimpleGraph.ConnectedComponent.ind with
+        | h y =>
+          have hxy : G'.Reachable x y := SimpleGraph.ConnectedComponent.exact h
+          rw [reachable_insert_iff] at hxy
+          rcases hxy with h1 | ⟨h1, h2⟩ | ⟨h1, h2⟩
           · exact SimpleGraph.ConnectedComponent.sound h1
-          · exfalso; exact hc₂ (SimpleGraph.ConnectedComponent.sound h2).symm
-          · exfalso; exact hc₁ (SimpleGraph.ConnectedComponent.sound h1)
-    · intro c
-      induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ x =>
-        by_cases hx : G.connectedComponentMk x = cb
-        · refine ⟨⟨ca, hcab⟩, ?_⟩
-          change f ca = f (G.connectedComponentMk x)
-          rw [hx, hfab]
-        · exact ⟨⟨G.connectedComponentMk x, hx⟩, rfl⟩
-  have hcard : comp a b (insert i A) = Fintype.card {c : G.ConnectedComponent // c ≠ cb} := by
-    rw [comp, ← Nat.card_congr (Equiv.ofBijective g hbij), Nat.card_eq_fintype_card]
-  have hcard2 : comp a b A = Fintype.card G.ConnectedComponent := by
-    rw [comp, Nat.card_eq_fintype_card]
-  rw [hcard, hcard2]
-  exact card_sub_ne cb
+          · exfalso; exact hc2 (SimpleGraph.ConnectedComponent.sound h2.symm)
+          · exfalso; exact hc1 (SimpleGraph.ConnectedComponent.sound h1)
+    have hsurj' : Function.Surjective f' := by
+      intro c
+      obtain ⟨c0, rfl⟩ := hsurj c
+      by_cases hc : c0 = cb
+      · subst hc
+        refine ⟨⟨G.connectedComponentMk (a e), fun h => hr (SimpleGraph.ConnectedComponent.exact h)⟩, ?_⟩
+        apply SimpleGraph.ConnectedComponent.sound
+        rw [reachable_insert_iff]
+        exact Or.inr (Or.inl ⟨SimpleGraph.Reachable.refl _, SimpleGraph.Reachable.refl _⟩)
+      · exact ⟨⟨c0, hc⟩, rfl⟩
+    have hcard := Nat.card_congr (Equiv.ofBijective f' ⟨hinj, hsurj'⟩)
+    simp only [gComp, Nat.card_eq_fintype_card] at hcard ⊢
+    rw [← hcard, Fintype.card_subtype_compl, Fintype.card_subtype_eq]
 
-lemma card_le_add_comp {V E : Type*} [Fintype V] [DecidableEq E]
-    (a b : E → V) (A : Finset E) :
-    Fintype.card V ≤ A.card + comp a b A := by
+open scoped Classical in
+lemma gComp_insert_le {V E : Type} [Finite V] [DecidableEq E] (a b : E → V)
+    (A : Finset E) (e : E) :
+    gComp a b A ≤ gComp a b (insert e A) + 1 := by
+  rw [gComp_insert_eq]; split_ifs <;> omega
+
+lemma card_le_add_gComp {V E : Type} [Fintype V] [DecidableEq E] (a b : E → V) (A : Finset E) :
+    Fintype.card V ≤ A.card + gComp a b A := by
   induction A using Finset.induction_on with
-  | empty =>
-    rw [Finset.card_empty, zero_add, comp_empty]
-  | @insert i A hi ih =>
-    rw [Finset.card_insert_of_notMem hi]
-    by_cases hr : (graphOf a b A).Reachable (a i) (b i)
-    · rw [comp_insert_eq_of_reachable a b A i hr]; omega
-    · have hsub := comp_insert_add_one_of_not_reachable a b A i hr; omega
+  | empty => simp [gComp_empty]
+  | @insert e s he ih =>
+    rw [Finset.card_insert_of_notMem he]
+    have h := gComp_insert_le a b s e
+    omega
 
 theorem part1 (n m : ℕ) (a b : Fin m → Fin n) (x y : ℝ) :
     randomCluster a b ((x - 1) * (y - 1)) (y - 1) =
       (x - 1) ^ components a b Finset.univ * (y - 1) ^ n * tutte a b x y := by
   unfold randomCluster tutte
   rw [Finset.mul_sum]
-  refine Finset.sum_congr rfl ?_
+  apply Finset.sum_congr rfl
   intro A _
   have h1 : components a b Finset.univ ≤ components a b A :=
-    comp_le_of_subset a b (Finset.subset_univ A)
+    gComp_anti a b (Finset.subset_univ A)
   have h2 : n ≤ A.card + components a b A := by
-    have h := card_le_add_comp a b A
-    rwa [Fintype.card_fin] at h
+    simpa only [Fintype.card_fin, gComp_eq_components] using card_le_add_gComp a b A
   rw [mul_pow]
   have hx : (x - 1) ^ components a b A =
-      (x - 1) ^ components a b Finset.univ *
-        (x - 1) ^ (components a b A - components a b Finset.univ) := by
-    rw [← pow_add, Nat.add_sub_cancel' h1]
+      (x - 1) ^ components a b Finset.univ * (x - 1) ^ (components a b A - components a b Finset.univ) := by
+    rw [← pow_add, Nat.add_sub_of_le h1]
   have hy : (y - 1) ^ components a b A * (y - 1) ^ A.card =
       (y - 1) ^ n * (y - 1) ^ (A.card + components a b A - n) := by
-    rw [← pow_add, ← pow_add, Nat.add_comm (components a b A) A.card, Nat.add_sub_cancel' h2]
-  calc
-    (x - 1) ^ components a b A * (y - 1) ^ components a b A * (y - 1) ^ A.card
+    rw [← pow_add, ← pow_add, Nat.add_comm (components a b A) A.card, Nat.add_sub_of_le h2]
+  calc (x - 1) ^ components a b A * (y - 1) ^ components a b A * (y - 1) ^ A.card
       = (x - 1) ^ components a b A * ((y - 1) ^ components a b A * (y - 1) ^ A.card) := by ring
-    _ = ((x - 1) ^ components a b Finset.univ *
-          (x - 1) ^ (components a b A - components a b Finset.univ)) *
+    _ = ((x - 1) ^ components a b Finset.univ * (x - 1) ^ (components a b A - components a b Finset.univ)) *
         ((y - 1) ^ n * (y - 1) ^ (A.card + components a b A - n)) := by rw [hx, hy]
     _ = (x - 1) ^ components a b Finset.univ * (y - 1) ^ n *
         ((x - 1) ^ (components a b A - components a b Finset.univ) *
           (y - 1) ^ (A.card + components a b A - n)) := by ring
 
-/-! ## Section 2: 2-terminal multigraph library -/
+open scoped Classical in
+/-- Identifying `v` into `u` (`u ≠ v`) while leaving `v` as an isolated vertex:
+for any `A`, `gComp` of the contracted edge set equals `gComp A + 1` if `u ~_A v`, else `gComp A`. -/
+lemma gComp_contract_eq {V E : Type} [Finite V] [DecidableEq V] (a b : E → V)
+    (u v : V) (huv : u ≠ v) (A : Finset E) :
+    let φ : V → V := fun z => if z = v then u else z
+    gComp (φ ∘ a) (φ ∘ b) A =
+      if (edgeGraph a b A).Reachable u v then gComp a b A + 1 else gComp a b A := by
+  classical
+  intro φ
+  have : Fintype V := Fintype.ofFinite V
+  let G := edgeGraph a b A
+  let G' := edgeGraph (φ ∘ a) (φ ∘ b) A
+  have hφ_ne : ∀ z, φ z ≠ v := fun z => by
+    simp only [φ]; split_ifs <;> assumption
+  have hv_iso : ∀ z, G'.Reachable z v ↔ z = v := fun z => by
+    constructor
+    · intro hr
+      obtain ⟨w⟩ := hr
+      cases w with
+      | nil => rfl
+      | @cons a1 a2 a3 hadj w' =>
+        exfalso
+        -- walk ends at v, so last edge touches v; easier by induction on w
+        have : ∀ {p q : V}, G'.Walk p q → q = v → p = v := by
+          intro p q w0 hq
+          induction w0 with
+          | nil => exact hq
+          | @cons x1 x2 x3 h12 w1 ih =>
+            have hx2 : x2 = v := ih hq
+            subst hx2
+            simp only [G', edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq] at h12
+            rcases h12.1 with ⟨i, _, heq⟩
+            rcases Sym2.eq_iff.mp heq with ⟨_, h2⟩ | ⟨_, h2⟩
+            · exact absurd h2.symm (hφ_ne (b i))
+            · exact absurd h2.symm (hφ_ne (a i))
+        exact (by
+          have hx1 := this (SimpleGraph.Walk.cons hadj w') rfl
+          have hx2 := this w' rfl
+          subst hx1; subst hx2; exact hadj.ne rfl)
+    · rintro rfl; exact SimpleGraph.Reachable.refl _
+  -- Show G' on {z ≠ v} has the exact same reachability as G with edge (u, v) added
+  let a1 : Option E → V := fun o => Option.elim o u a
+  let b1 : Option E → V := fun o => Option.elim o v b
+  let A1 : Finset (Option E) := insert none (A.image some)
+  have hG1_reach : ∀ x y : V, (edgeGraph a1 b1 A1).Reachable x y ↔ G'.Reachable (φ x) (φ y) := by
+    intro x y
+    constructor
+    · intro h
+      obtain ⟨w⟩ := h
+      induction w with
+      | nil => exact SimpleGraph.Reachable.refl _
+      | @cons p q r hpq _ ih =>
+        have hstep : G'.Reachable (φ p) (φ q) := by
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, A1,
+            Finset.mem_insert, Finset.mem_image] at hpq
+          rcases hpq.1 with ⟨o, rfl | ⟨i, hi, rfl⟩, heq⟩
+          · rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+              simp only [φ, ↓reduceIte, if_neg huv, SimpleGraph.Reachable.refl]
+          · by_cases hφeq : φ p = φ q
+            · rw [hφeq]
+            · apply SimpleGraph.Adj.reachable
+              simp only [G', edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+              refine ⟨⟨i, hi, ?_⟩, hφeq⟩
+              rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+              · rfl
+              · exact Sym2.eq_swap
+        exact hstep.trans ih
+    · intro h
+      have hφ_self : ∀ z : V, (edgeGraph a1 b1 A1).Reachable z (φ z) := fun z => by
+        by_cases hz : z = v
+        · subst hz; simp only [φ, ↓reduceIte]
+          apply SimpleGraph.Adj.reachable
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, A1,
+            Finset.mem_insert]
+          exact ⟨⟨none, Or.inl rfl, Sym2.eq_swap⟩, Ne.symm huv⟩
+        · simp only [φ, if_neg hz]; exact SimpleGraph.Reachable.refl _
+      have hback : ∀ {p q : V}, G'.Reachable p q → (edgeGraph a1 b1 A1).Reachable p q := by
+        intro p q hr
+        obtain ⟨w⟩ := hr
+        induction w with
+        | nil => exact SimpleGraph.Reachable.refl _
+        | @cons p1 p2 p3 h12 _ ih =>
+          simp only [G', edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq] at h12
+          rcases h12.1 with ⟨i, hi, heq⟩
+          have hab : (edgeGraph a1 b1 A1).Reachable (a i) (b i) := by
+            by_cases he : a i = b i
+            · rw [he]
+            · apply SimpleGraph.Adj.reachable
+              simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, A1,
+                Finset.mem_insert, Finset.mem_image]
+              exact ⟨⟨some i, Or.inr ⟨i, hi, rfl⟩, rfl⟩, he⟩
+          have hstep : (edgeGraph a1 b1 A1).Reachable p1 p2 := by
+            rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+            · exact ((hφ_self (a i)).symm.trans hab).trans (hφ_self (b i))
+            · exact ((hφ_self (b i)).symm.trans hab.symm).trans (hφ_self (a i))
+          exact hstep.trans ih
+      exact ((hφ_self x).trans (hback h)).trans (hφ_self y).symm
+  -- Bijection between (edgeGraph a1 b1 A1).ConnectedComponent and {c : G'.ConnectedComponent // c ≠ mk v}
+  let cv := G'.connectedComponentMk v
+  let mapC : (edgeGraph a1 b1 A1).ConnectedComponent → {c : G'.ConnectedComponent // c ≠ cv} :=
+    Quot.lift (fun x => ⟨G'.connectedComponentMk (φ x), fun h =>
+      hφ_ne x ((hv_iso (φ x)).mp (SimpleGraph.ConnectedComponent.exact h))⟩)
+      (fun x y hxy => Subtype.ext (SimpleGraph.ConnectedComponent.sound ((hG1_reach x y).mp hxy)))
+  have hbij : Function.Bijective mapC := by
+    constructor
+    · intro c1 c2 h
+      induction c1 using SimpleGraph.ConnectedComponent.ind with
+      | h x =>
+        induction c2 using SimpleGraph.ConnectedComponent.ind with
+        | h y =>
+          apply SimpleGraph.ConnectedComponent.sound
+          rw [hG1_reach]
+          exact SimpleGraph.ConnectedComponent.exact (congrArg Subtype.val h)
+    · rintro ⟨c, hc⟩
+      induction c using SimpleGraph.ConnectedComponent.ind with
+      | h z =>
+        have hzv : z ≠ v := fun h => hc (by subst h; rfl)
+        refine ⟨(edgeGraph a1 b1 A1).connectedComponentMk z, Subtype.ext ?_⟩
+        change G'.connectedComponentMk (φ z) = G'.connectedComponentMk z
+        simp only [φ, if_neg hzv]
+  have hcard1 : gComp a1 b1 A1 = gComp (φ ∘ a) (φ ∘ b) A - 1 := by
+    have hc := Nat.card_congr (Equiv.ofBijective mapC hbij)
+    simp only [gComp, Nat.card_eq_fintype_card] at hc ⊢
+    rw [hc, Fintype.card_subtype_compl, Fintype.card_subtype_eq]
+  -- Also relate gComp a1 b1 A1 to gComp a b A via gComp_insert_eq!
+  have hG0 : edgeGraph a1 b1 (A.image some) = G := by
+    ext p q
+    simp only [G, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_image]
+    constructor
+    · rintro ⟨⟨o, ⟨i, hi, rfl⟩, heq⟩, hne⟩; exact ⟨⟨i, hi, heq⟩, hne⟩
+    · rintro ⟨⟨i, hi, heq⟩, hne⟩; exact ⟨⟨some i, ⟨i, hi, rfl⟩, heq⟩, hne⟩
+  have hG0_comp : gComp a1 b1 (A.image some) = gComp a b A := by
+    simp only [gComp, hG0]; rfl
+  have hA1 := gComp_insert_eq a1 b1 (A.image some) none
+  simp only [a1, b1, Option.elim_none, hG0, hG0_comp] at hA1
+  change gComp a1 b1 A1 = _ at hA1
+  have hpos' : 1 ≤ gComp (φ ∘ a) (φ ∘ b) A := by
+    change 1 ≤ Nat.card G'.ConnectedComponent
+    rw [Nat.card_eq_fintype_card]
+    have := Fintype.card_pos_iff.mpr ⟨cv⟩; omega
+  have hpos : 1 ≤ gComp a b A := by
+    change 1 ≤ Nat.card G.ConnectedComponent
+    rw [Nat.card_eq_fintype_card]
+    have := Fintype.card_pos_iff.mpr ⟨G.connectedComponentMk u⟩; omega
+  by_cases hr : G.Reachable u v
+  · rw [if_pos hr] at hA1 ⊢; omega
+  · rw [if_neg hr] at hA1 ⊢
+    have hge2 : 2 ≤ gComp a b A := by
+      have hne : G.connectedComponentMk u ≠ G.connectedComponentMk v :=
+        fun h => hr (SimpleGraph.ConnectedComponent.exact h)
+      have := Fintype.one_lt_card_iff.mpr ⟨_, _, hne⟩
+      change 2 ≤ Nat.card G.ConnectedComponent
+      rw [Nat.card_eq_fintype_card]; omega
+    omega
 
-structure TwoTerm where
+/-! ### Section 2: Two-terminal graphs, universal substitution, and SPGraph duality -/
+
+structure TTG where
   V : Type
   E : Type
   [fV : Fintype V]
@@ -331,5345 +368,4086 @@ structure TwoTerm where
   [dE : DecidableEq E]
   a : E → V
   b : E → V
-  s : V
-  t : V
-  hst : s ≠ t
+  x : V
+  y : V
+  hxy : x ≠ y
 
-instance (G : TwoTerm) : Fintype G.V := G.fV
-instance (G : TwoTerm) : DecidableEq G.V := G.dV
-instance (G : TwoTerm) : Fintype G.E := G.fE
-instance (G : TwoTerm) : DecidableEq G.E := G.dE
+instance (F : TTG) : Fintype F.V := F.fV
+instance (F : TTG) : DecidableEq F.V := F.dV
+instance (F : TTG) : Fintype F.E := F.fE
+instance (F : TTG) : DecidableEq F.E := F.dE
 
-namespace TwoTerm
+def TTG.conn (F : TTG) (S : Finset F.E) : Prop :=
+  (edgeGraph F.a F.b S).Reachable F.x F.y
 
-open scoped Classical
-
-def sameSet (G : TwoTerm) : Finset (Finset G.E) :=
-  (Finset.univ : Finset G.E).powerset.filter (fun A => (graphOf G.a G.b A).Reachable G.s G.t)
-
-def diffSet (G : TwoTerm) : Finset (Finset G.E) :=
-  (Finset.univ : Finset G.E).powerset.filter (fun A => ¬ (graphOf G.a G.b A).Reachable G.s G.t)
-
-def Loopless (G : TwoTerm) : Prop := ∀ i : G.E, G.a i ≠ G.b i
-
-def NoDirectEdge (G : TwoTerm) : Prop :=
-  ∀ i : G.E, ¬ ((G.a i = G.s ∧ G.b i = G.t) ∨ (G.a i = G.t ∧ G.b i = G.s))
-
-def intComp (G : TwoTerm) (A : Finset G.E) : ℕ :=
-  Nat.card {c : (graphOf G.a G.b A).ConnectedComponent //
-    c ≠ (graphOf G.a G.b A).connectedComponentMk G.s ∧
-    c ≠ (graphOf G.a G.b A).connectedComponentMk G.t}
-
-lemma comp_eq_intComp_add_one (G : TwoTerm) (A : Finset G.E)
-    (h : (graphOf G.a G.b A).Reachable G.s G.t) :
-    comp G.a G.b A = G.intComp A + 1 := by
+noncomputable def TTG.A (F : TTG) (q v : ℝ) : ℝ := by
   classical
-  have heq : (graphOf G.a G.b A).connectedComponentMk G.s =
-      (graphOf G.a G.b A).connectedComponentMk G.t :=
-    SimpleGraph.ConnectedComponent.sound h
-  have h1 : G.intComp A =
-      Fintype.card {c : (graphOf G.a G.b A).ConnectedComponent //
-        c ≠ (graphOf G.a G.b A).connectedComponentMk G.s} := by
-    rw [intComp, Nat.card_eq_fintype_card]
-    refine Fintype.card_congr (Equiv.subtypeEquivRight (fun c => ?_))
-    rw [heq]; simp
-  have h2 : comp G.a G.b A = Fintype.card (graphOf G.a G.b A).ConnectedComponent := by
-    rw [comp, Nat.card_eq_fintype_card]
-  rw [h1, h2]
-  exact (card_sub_ne ((graphOf G.a G.b A).connectedComponentMk G.s)).symm
+  exact ∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => F.conn S),
+    q ^ (gComp F.a F.b S - 1) * v ^ S.card
 
-lemma comp_eq_intComp_add_two (G : TwoTerm) (A : Finset G.E)
-    (h : ¬ (graphOf G.a G.b A).Reachable G.s G.t) :
-    comp G.a G.b A = G.intComp A + 2 := by
+noncomputable def TTG.B (F : TTG) (q v : ℝ) : ℝ := by
   classical
-  have hne : (graphOf G.a G.b A).connectedComponentMk G.s ≠
-      (graphOf G.a G.b A).connectedComponentMk G.t :=
-    fun heq => h (SimpleGraph.ConnectedComponent.exact heq)
-  have h2 : comp G.a G.b A = Fintype.card (graphOf G.a G.b A).ConnectedComponent := by
-    rw [comp, Nat.card_eq_fintype_card]
-  have h1 : G.intComp A =
-      Fintype.card {c : (graphOf G.a G.b A).ConnectedComponent //
-        ¬ (c = (graphOf G.a G.b A).connectedComponentMk G.s ∨
-           c = (graphOf G.a G.b A).connectedComponentMk G.t)} := by
-    rw [intComp, Nat.card_eq_fintype_card]
-    exact Fintype.card_congr (Equiv.subtypeEquivRight (fun _ => not_or.symm))
-  rw [h1, h2]
-  have hcompl := Fintype.card_subtype_compl
-    (fun c : (graphOf G.a G.b A).ConnectedComponent =>
-      c = (graphOf G.a G.b A).connectedComponentMk G.s ∨
-      c = (graphOf G.a G.b A).connectedComponentMk G.t)
-  have hle := Fintype.card_subtype_le
-    (fun c : (graphOf G.a G.b A).ConnectedComponent =>
-      c = (graphOf G.a G.b A).connectedComponentMk G.s ∨
-      c = (graphOf G.a G.b A).connectedComponentMk G.t)
-  have hpair : Fintype.card {c : (graphOf G.a G.b A).ConnectedComponent //
-      c = (graphOf G.a G.b A).connectedComponentMk G.s ∨
-      c = (graphOf G.a G.b A).connectedComponentMk G.t} = 2 := by
-    let e : Bool ≃ {c : (graphOf G.a G.b A).ConnectedComponent //
-        c = (graphOf G.a G.b A).connectedComponentMk G.s ∨
-        c = (graphOf G.a G.b A).connectedComponentMk G.t} :=
-      { toFun := fun b =>
-          if b then ⟨(graphOf G.a G.b A).connectedComponentMk G.s, Or.inl rfl⟩
-          else ⟨(graphOf G.a G.b A).connectedComponentMk G.t, Or.inr rfl⟩
-        invFun := fun c => decide (c.1 = (graphOf G.a G.b A).connectedComponentMk G.s)
-        left_inv := fun b => by cases b <;> simp [hne.symm]
-        right_inv := fun ⟨c, hc⟩ => by
-          rcases hc with rfl | rfl
-          · simp
-          · simp [hne.symm] }
-    rw [← Fintype.card_congr e, Fintype.card_bool]
+  exact ∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S),
+    q ^ (gComp F.a F.b S - 2) * v ^ S.card
+
+noncomputable def TTG.Z (F : TTG) (q v : ℝ) : ℝ :=
+  ∑ S ∈ (Finset.univ : Finset F.E).powerset, q ^ gComp F.a F.b S * v ^ S.card
+
+def TTG.identify (F : TTG) : TTG where
+  V := F.V
+  E := F.E
+  a e := if F.a e = F.y then F.x else F.a e
+  b e := if F.b e = F.y then F.x else F.b e
+  x := F.x
+  y := F.y
+  hxy := F.hxy
+
+lemma TTG.gComp_ge_one (F : TTG) (S : Finset F.E) : 1 ≤ gComp F.a F.b S := by
+  classical
+  rw [gComp, Nat.card_eq_fintype_card]
+  have := Fintype.card_pos_iff.mpr ⟨(edgeGraph F.a F.b S).connectedComponentMk F.x⟩
   omega
 
-def zSame (G : TwoTerm) (q v : ℝ) : ℝ :=
-  ∑ A ∈ G.sameSet, q ^ G.intComp A * v ^ A.card
-
-def zDiff (G : TwoTerm) (q v : ℝ) : ℝ :=
-  ∑ A ∈ G.diffSet, q ^ G.intComp A * v ^ A.card
-
-def vEff (G : TwoTerm) (q v : ℝ) : ℝ := G.zSame q v / G.zDiff q v
-
-def yEff (G : TwoTerm) (q v : ℝ) : ℝ := (G.zSame q v + q * G.zDiff q v) / G.zSame q v
-
-lemma rc_open (G : TwoTerm) (q v : ℝ) :
-    rc G.a G.b q v = q * (G.zSame q v + q * G.zDiff q v) := by
+lemma TTG.gComp_ge_two (F : TTG) {S : Finset F.E} (h : ¬ F.conn S) :
+    2 ≤ gComp F.a F.b S := by
   classical
-  unfold rc zSame zDiff sameSet diffSet
+  have hne : (edgeGraph F.a F.b S).connectedComponentMk F.x ≠
+      (edgeGraph F.a F.b S).connectedComponentMk F.y :=
+    fun heq => h (SimpleGraph.ConnectedComponent.exact heq)
+  rw [gComp, Nat.card_eq_fintype_card]
+  have := Fintype.one_lt_card_iff.mpr ⟨_, _, hne⟩
+  omega
+
+lemma TTG.Z_eq (F : TTG) (q v : ℝ) : F.Z q v = q * (F.A q v + q * F.B q v) := by
+  classical
+  unfold TTG.Z TTG.A TTG.B
   rw [mul_add, ← mul_assoc, Finset.mul_sum, Finset.mul_sum]
-  rw [← Finset.sum_filter_add_sum_filter_not (Finset.univ : Finset G.E).powerset
-    (fun A => (graphOf G.a G.b A).Reachable G.s G.t)]
+  rw [← Finset.sum_filter_add_sum_filter_not _ (fun S => F.conn S)]
   congr 1
-  · refine Finset.sum_congr rfl ?_
-    intro A hA
-    have hr : (graphOf G.a G.b A).Reachable G.s G.t := (Finset.mem_filter.mp hA).2
-    rw [comp_eq_intComp_add_one G A hr, pow_succ]
-    ring
-  · refine Finset.sum_congr rfl ?_
-    intro A hA
-    have hnr : ¬ (graphOf G.a G.b A).Reachable G.s G.t := (Finset.mem_filter.mp hA).2
-    rw [comp_eq_intComp_add_two G A hnr, pow_add]
-    ring
+  · apply Finset.sum_congr rfl
+    intro S hS
+    have h1 := F.gComp_ge_one S
+    rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel h1]
+  · apply Finset.sum_congr rfl
+    intro S hS
+    have h2 := F.gComp_ge_two (Finset.mem_filter.mp hS).2
+    have hq : q * q * q ^ (gComp F.a F.b S - 2) = q ^ gComp F.a F.b S := by
+      rw [mul_assoc, ← pow_succ', ← pow_succ']
+      congr 1; omega
+    rw [← mul_assoc, hq]
 
-abbrev closeV (G : TwoTerm) : Type := {x : G.V // x ≠ G.t}
-
-def closeMap (G : TwoTerm) (x : G.V) : G.closeV :=
-  if h : x = G.t then ⟨G.s, G.hst⟩ else ⟨x, h⟩
-
-def closeA (G : TwoTerm) (i : G.E) : G.closeV := G.closeMap (G.a i)
-def closeB (G : TwoTerm) (i : G.E) : G.closeV := G.closeMap (G.b i)
-
-lemma comp_close (G : TwoTerm) (A : Finset G.E) :
-    comp G.closeA G.closeB A = G.intComp A + 1 := by
+lemma TTG.Z_identify (F : TTG) (q v : ℝ) :
+    F.identify.Z q v = q ^ 2 * (F.A q v + F.B q v) := by
   classical
-  let gr := graphOf G.a G.b A
-  let grC := graphOf G.closeA G.closeB A
-  have hmap_adj : ∀ u w : G.V, gr.Adj u w → grC.Reachable (G.closeMap u) (G.closeMap w) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj
-    rcases hadj with ⟨_, i, hi, hpair⟩
-    by_cases heq : G.closeMap u = G.closeMap w
-    · rw [heq]
-    · apply SimpleGraph.Adj.reachable
-      rw [graphOf_adj]
-      refine ⟨heq, i, hi, ?_⟩
-      rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inl ⟨rfl, rfl⟩
-      · exact Or.inr ⟨rfl, rfl⟩
-  have hmap_reach : ∀ u w : G.V, gr.Reachable u w → grC.Reachable (G.closeMap u) (G.closeMap w) := by
-    intro u w ⟨p⟩
-    induction p with
+  have hZ : F.identify.Z q v =
+      ∑ S ∈ (Finset.univ : Finset F.E).powerset,
+        q ^ gComp F.identify.a F.identify.b S * v ^ S.card := rfl
+  rw [hZ]
+  unfold TTG.A TTG.B
+  rw [mul_add, Finset.mul_sum, Finset.mul_sum]
+  rw [← Finset.sum_filter_add_sum_filter_not ((Finset.univ : Finset F.E).powerset)
+    (fun S => F.conn S)]
+  congr 1
+  · apply Finset.sum_congr rfl
+    intro S hS
+    have hconn : (edgeGraph F.a F.b S).Reachable F.x F.y := (Finset.mem_filter.mp hS).2
+    have hgc := gComp_contract_eq F.a F.b F.x F.y F.hxy S
+    dsimp only at hgc
+    change gComp F.identify.a F.identify.b S = _ at hgc
+    rw [if_pos hconn] at hgc
+    have h1 := F.gComp_ge_one S
+    rw [hgc, ← mul_assoc, ← pow_add]
+    congr 2; omega
+  · apply Finset.sum_congr rfl
+    intro S hS
+    have hnc : ¬ (edgeGraph F.a F.b S).Reachable F.x F.y := (Finset.mem_filter.mp hS).2
+    have hgc := gComp_contract_eq F.a F.b F.x F.y F.hxy S
+    dsimp only at hgc
+    change gComp F.identify.a F.identify.b S = _ at hgc
+    rw [if_neg hnc] at hgc
+    have h2 := F.gComp_ge_two hnc
+    rw [hgc, ← mul_assoc, ← pow_add]
+    congr 2; omega
+
+/-- Convert any `TTG` to concrete `(n, m, a, b)` matching `OMA.S_mo_222201.randomCluster`. -/
+lemma TTG.exists_randomCluster (F : TTG) (q v : ℝ) :
+    ∃ (n m : ℕ) (a b : Fin m → Fin n), randomCluster a b q v = F.Z q v := by
+  classical
+  let eV : F.V ≃ Fin (Fintype.card F.V) := Fintype.equivFin F.V
+  let eE : F.E ≃ Fin (Fintype.card F.E) := Fintype.equivFin F.E
+  refine ⟨Fintype.card F.V, Fintype.card F.E, eV ∘ F.a ∘ eE.symm, eV ∘ F.b ∘ eE.symm, ?_⟩
+  unfold randomCluster TTG.Z
+  let eSet : Finset (Fin (Fintype.card F.E)) ≃ Finset F.E :=
+    ⟨fun S => S.map eE.symm.toEmbedding, fun S => S.map eE.toEmbedding,
+      fun S => by ext i; simp, fun S => by ext i; simp⟩
+  refine Finset.sum_bij (fun S _ => eSet S) (fun _ _ => Finset.mem_powerset.mpr (Finset.subset_univ _))
+    (fun _ _ _ _ h => eSet.injective h)
+    (fun S _ => ⟨eSet.symm S, Finset.mem_powerset.mpr (Finset.subset_univ _), eSet.apply_symm_apply S⟩)
+    (fun S _ => ?_)
+  have hcard : S.card = (eSet S).card := (Finset.card_map _).symm
+  have hcomp : components (eV ∘ F.a ∘ eE.symm) (eV ∘ F.b ∘ eE.symm) S = gComp F.a F.b (eSet S) := by
+    rw [← gComp_eq_components, gComp, gComp]
+    let iso : edgeGraph (eV ∘ F.a ∘ eE.symm) (eV ∘ F.b ∘ eE.symm) S ≃g edgeGraph F.a F.b (eSet S) :=
+      { toEquiv := eV.symm
+        map_rel_iff' := by
+          intro u w
+          simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Function.comp_apply]
+          constructor
+          · rintro ⟨⟨i, hi, heq⟩, hne⟩
+            rcases Finset.mem_map.mp hi with ⟨j, hj, rfl⟩
+            refine ⟨⟨j, hj, ?_⟩, fun h => hne (by rw [h])⟩
+            have h1 := congrArg (Sym2.map eV) heq
+            simp only [Sym2.map_mk, Equiv.apply_symm_apply, Equiv.coe_toEmbedding] at h1
+            exact h1
+          · rintro ⟨⟨j, hj, heq⟩, hne⟩
+            refine ⟨⟨eE.symm j, Finset.mem_map.mpr ⟨j, hj, rfl⟩, ?_⟩, fun h => hne (eV.symm.injective h)⟩
+            have h1 := congrArg (Sym2.map eV.symm) heq
+            simp only [Sym2.map_mk, Equiv.symm_apply_apply] at h1
+            exact h1 }
+    exact Nat.card_congr (SimpleGraph.Iso.connectedComponentEquiv iso)
+  rw [hcard, hcomp]
+
+/-! ### Universal substitution `substFam` -/
+
+abbrev Internal (F : TTG) := {v : F.V // v ≠ F.x ∧ v ≠ F.y}
+
+def substEmbed (G : TTG) (H : G.E → TTG) (i : G.E) (v : (H i).V) :
+    G.V ⊕ (Σ j : G.E, Internal (H j)) :=
+  if hvx : v = (H i).x then Sum.inl (G.a i)
+  else if hvy : v = (H i).y then Sum.inl (G.b i)
+  else Sum.inr ⟨i, ⟨v, hvx, hvy⟩⟩
+
+def TTG.substFam (G : TTG) (H : G.E → TTG) : TTG where
+  V := G.V ⊕ (Σ i : G.E, Internal (H i))
+  E := Σ i : G.E, (H i).E
+  a e := substEmbed G H e.1 ((H e.1).a e.2)
+  b e := substEmbed G H e.1 ((H e.1).b e.2)
+  x := Sum.inl G.x
+  y := Sum.inl G.y
+  hxy h := G.hxy (Sum.inl.inj h)
+
+open scoped Classical in
+lemma substFam_reach_and_comp (G : TTG) (H : G.E → TTG) (M : Finset (Σ i : G.E, (H i).E)) :
+    let M' : ∀ i : G.E, Finset (H i).E := fun i => Finset.univ.filter (fun e => ⟨i, e⟩ ∈ M)
+    let S : Finset G.E := Finset.univ.filter (fun i => (H i).conn (M' i))
+    ((G.substFam H).conn M ↔ G.conn S) ∧
+    gComp (G.substFam H).a (G.substFam H).b M =
+      gComp G.a G.b S +
+        ∑ i : G.E, if i ∈ S then gComp (H i).a (H i).b (M' i) - 1
+          else gComp (H i).a (H i).b (M' i) - 2 := by
+  classical
+  intro M' S
+  let GM := edgeGraph (G.substFam H).a (G.substFam H).b M
+  let GS := edgeGraph G.a G.b S
+  let GH : ∀ i : G.E, SimpleGraph (H i).V := fun i => edgeGraph (H i).a (H i).b (M' i)
+  -- Helper: any walk in GH i embeds into a walk in GM via substEmbed
+  have hembed_reach : ∀ (i : G.E) {u v : (H i).V},
+      (GH i).Reachable u v → GM.Reachable (substEmbed G H i u) (substEmbed G H i v) := by
+    intro i u v hr
+    obtain ⟨w⟩ := hr
+    induction w with
     | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hmap_adj _ _ hadj).trans ih
-  have hreach_back : ∀ x y : G.closeV, grC.Reachable x y →
-      gr.Reachable x.1 y.1 ∨
-      ((gr.Reachable x.1 G.s ∨ gr.Reachable x.1 G.t) ∧
-       (gr.Reachable G.s y.1 ∨ gr.Reachable G.t y.1)) := by
-    intro x y ⟨p⟩
-    induction p with
-    | nil => exact Or.inl (SimpleGraph.Reachable.refl _)
-    | @cons u w z hadj _ ih =>
-      rw [graphOf_adj] at hadj
-      rcases hadj with ⟨_, i, hi, hpair⟩
-      have hstep : gr.Reachable u.1 w.1 ∨
-          ((gr.Reachable u.1 G.s ∨ gr.Reachable u.1 G.t) ∧
-           (gr.Reachable G.s w.1 ∨ gr.Reachable G.t w.1)) := by
-        have hclose_eq : ∀ v : G.V, (G.closeMap v).1 = v ∨ (v = G.t ∧ (G.closeMap v).1 = G.s) := by
-          intro v
-          by_cases hv : v = G.t
-          · exact Or.inr ⟨hv, by simp [closeMap, hv]⟩
-          · exact Or.inl (by simp [closeMap, hv])
-        have hreach_ab : gr.Reachable (G.a i) (G.b i) := by
+    | @cons u1 u2 u3 h12 _ ih =>
+      simp only [GH, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, M',
+        Finset.mem_filter, Finset.mem_univ, true_and] at h12
+      rcases h12.1 with ⟨e, heM, heq⟩
+      have hstep : GM.Reachable (substEmbed G H i u1) (substEmbed G H i u2) := by
+        by_cases hsame : substEmbed G H i u1 = substEmbed G H i u2
+        · rw [hsame]; exact SimpleGraph.Reachable.refl _
+        · apply SimpleGraph.Adj.reachable
+          refine ⟨⟨⟨i, e⟩, heM, ?_⟩, hsame⟩
+          rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+          · rfl
+          · exact Sym2.eq_swap
+      exact hstep.trans ih
+  have hbase_reach : ∀ {w1 w2 : G.V}, GS.Reachable w1 w2 → GM.Reachable (Sum.inl w1) (Sum.inl w2) := by
+    intro w1 w2 hr
+    obtain ⟨w⟩ := hr
+    induction w with
+    | nil => exact SimpleGraph.Reachable.refl _
+    | @cons u1 u2 u3 h12 _ ih =>
+      simp only [GS, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, S,
+        Finset.mem_filter, Finset.mem_univ, true_and] at h12
+      rcases h12.1 with ⟨i, hiS, heq⟩
+      have hxy := hembed_reach i hiS
+      simp only [substEmbed, ↓reduceDIte, dif_neg (H i).hxy.symm] at hxy
+      have hstep : GM.Reachable (Sum.inl u1) (Sum.inl u2) := by
+        rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact hxy
+        · exact hxy.symm
+      exact hstep.trans ih
+  -- Define target type and map Phi
+  let PureComp (i : G.E) :=
+    {c : (GH i).ConnectedComponent //
+      c ≠ (GH i).connectedComponentMk (H i).x ∧ c ≠ (GH i).connectedComponentMk (H i).y}
+  let Target := GS.ConnectedComponent ⊕ (Σ i : G.E, PureComp i)
+  let Φ : (G.substFam H).V → Target :=
+    Sum.elim (fun w => Sum.inl (GS.connectedComponentMk w)) fun p =>
+      if hux : (GH p.1).Reachable p.2.1 (H p.1).x then Sum.inl (GS.connectedComponentMk (G.a p.1))
+      else if huy : (GH p.1).Reachable p.2.1 (H p.1).y then Sum.inl (GS.connectedComponentMk (G.b p.1))
+      else Sum.inr ⟨p.1, ⟨(GH p.1).connectedComponentMk p.2.1,
+        fun h => hux (SimpleGraph.ConnectedComponent.exact h),
+        fun h => huy (SimpleGraph.ConnectedComponent.exact h)⟩⟩
+  have hΦ_inl : ∀ w : G.V, Φ (Sum.inl w) = Sum.inl (GS.connectedComponentMk w) := fun _ => rfl
+  have hΦ_inr : ∀ (i : G.E) (u : Internal (H i)),
+      Φ (Sum.inr ⟨i, u⟩) =
+        if hux : (GH i).Reachable u.1 (H i).x then Sum.inl (GS.connectedComponentMk (G.a i))
+        else if huy : (GH i).Reachable u.1 (H i).y then Sum.inl (GS.connectedComponentMk (G.b i))
+        else Sum.inr ⟨i, ⟨(GH i).connectedComponentMk u.1,
+          fun h => hux (SimpleGraph.ConnectedComponent.exact h),
+          fun h => huy (SimpleGraph.ConnectedComponent.exact h)⟩⟩ := fun _ _ => rfl
+  have hΦ_embed : ∀ (i : G.E) (u : (H i).V),
+      Φ (substEmbed G H i u) =
+        if hux : (GH i).Reachable u (H i).x then Sum.inl (GS.connectedComponentMk (G.a i))
+        else if huy : (GH i).Reachable u (H i).y then Sum.inl (GS.connectedComponentMk (G.b i))
+        else Sum.inr ⟨i, ⟨(GH i).connectedComponentMk u,
+          fun h => hux (SimpleGraph.ConnectedComponent.exact h),
+          fun h => huy (SimpleGraph.ConnectedComponent.exact h)⟩⟩ := by
+    intro i u
+    by_cases hvx : u = (H i).x
+    · subst hvx
+      simp only [substEmbed, ↓reduceDIte, hΦ_inl, SimpleGraph.Reachable.refl]
+    · by_cases hvy : u = (H i).y
+      · subst hvy
+        simp only [substEmbed, dif_neg hvx, ↓reduceDIte, hΦ_inl]
+        by_cases hxy : (GH i).Reachable (H i).y (H i).x
+        · rw [dif_pos hxy]
+          have hiS : i ∈ S := Finset.mem_filter.mpr ⟨Finset.mem_univ i, hxy.symm⟩
+          congr 1
+          apply SimpleGraph.ConnectedComponent.sound
           by_cases hab : G.a i = G.b i
           · rw [hab]
-          · exact SimpleGraph.Adj.reachable
-              ((graphOf_adj G.a G.b A (G.a i) (G.b i)).mpr ⟨hab, i, hi, Or.inl ⟨rfl, rfl⟩⟩)
-        rcases hpair with ⟨h1, h2⟩ | ⟨h1, h2⟩
-        · have hu := hclose_eq (G.a i); rw [show G.closeMap (G.a i) = u from h1] at hu
-          have hw := hclose_eq (G.b i); rw [show G.closeMap (G.b i) = w from h2] at hw
-          rcases hu with hu | ⟨ha, hu⟩ <;> rcases hw with hw | ⟨hb, hw⟩
-          · rw [hu, hw]; exact Or.inl hreach_ab
-          · rw [hu, hw]
-            exact Or.inr ⟨Or.inr (hb ▸ hreach_ab), Or.inl (SimpleGraph.Reachable.refl _)⟩
-          · rw [hu, hw]
-            exact Or.inr ⟨Or.inl (SimpleGraph.Reachable.refl _), Or.inr (ha ▸ hreach_ab)⟩
-          · rw [hu, hw]; exact Or.inl (SimpleGraph.Reachable.refl _)
-        · have hu := hclose_eq (G.b i); rw [show G.closeMap (G.b i) = u from h2] at hu
-          have hw := hclose_eq (G.a i); rw [show G.closeMap (G.a i) = w from h1] at hw
-          rcases hu with hu | ⟨hb, hu⟩ <;> rcases hw with hw | ⟨ha, hw⟩
-          · rw [hu, hw]; exact Or.inl hreach_ab.symm
-          · rw [hu, hw]
-            exact Or.inr ⟨Or.inr (ha ▸ hreach_ab.symm), Or.inl (SimpleGraph.Reachable.refl _)⟩
-          · rw [hu, hw]
-            exact Or.inr ⟨Or.inl (SimpleGraph.Reachable.refl _), Or.inr (hb ▸ hreach_ab.symm)⟩
-          · rw [hu, hw]; exact Or.inl (SimpleGraph.Reachable.refl _)
-      rcases hstep with huw | ⟨hu, hw⟩
-      · rcases ih with h1 | ⟨h1, h2⟩
-        · exact Or.inl (huw.trans h1)
-        · exact Or.inr ⟨by rcases h1 with h1 | h1; exact Or.inl (huw.trans h1); exact Or.inr (huw.trans h1), h2⟩
-      · rcases ih with h1 | ⟨_, h2⟩
-        · exact Or.inr ⟨hu, by rcases hw with hw | hw; exact Or.inl (hw.trans h1); exact Or.inr (hw.trans h1)⟩
-        · exact Or.inr ⟨hu, h2⟩
-  let sC : G.closeV := ⟨G.s, G.hst⟩
-  have hstC1 : G.closeMap G.s = sC := by simp [closeMap, G.hst, sC]
-  have hstC2 : G.closeMap G.t = sC := by simp [closeMap, sC]
-  let φ : Option {c : gr.ConnectedComponent //
-      c ≠ gr.connectedComponentMk G.s ∧ c ≠ gr.connectedComponentMk G.t} →
-      grC.ConnectedComponent := fun o =>
-    match o with
-    | none => grC.connectedComponentMk sC
-    | some ⟨c, _⟩ =>
-      Quot.lift (fun v => grC.connectedComponentMk (G.closeMap v))
-        (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hmap_reach _ _ hr)) c
-  have hbij : Function.Bijective φ := by
-    constructor
-    · intro o₁ o₂ h
-      rcases o₁ with _ | ⟨c₁, hc₁⟩ <;> rcases o₂ with _ | ⟨c₂, hc₂⟩
-      · rfl
-      · exfalso
-        induction c₂ using SimpleGraph.ConnectedComponent.ind with
-        | _ y =>
-          have hy : y ≠ G.t := fun hyt => hc₂.2 (by rw [hyt])
-          have hcm : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-          change grC.connectedComponentMk sC = grC.connectedComponentMk (G.closeMap y) at h
-          rw [hcm] at h
-          have hr := hreach_back sC ⟨y, hy⟩ (SimpleGraph.ConnectedComponent.exact h)
-          rcases hr with hr | ⟨_, hr | hr⟩
-          · exact hc₂.1 (SimpleGraph.ConnectedComponent.sound hr.symm)
-          · exact hc₂.1 (SimpleGraph.ConnectedComponent.sound hr.symm)
-          · exact hc₂.2 (SimpleGraph.ConnectedComponent.sound hr.symm)
-      · exfalso
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x =>
-          have hx : x ≠ G.t := fun hxt => hc₁.2 (by rw [hxt])
-          have hcm : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-          change grC.connectedComponentMk (G.closeMap x) = grC.connectedComponentMk sC at h
-          rw [hcm] at h
-          have hr := hreach_back ⟨x, hx⟩ sC (SimpleGraph.ConnectedComponent.exact h)
-          rcases hr with hr | ⟨hr | hr, _⟩
-          · exact hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-          · exact hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-          · exact hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-      · congr 1
-        apply Subtype.ext
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ y =>
-            have hx : x ≠ G.t := fun hxt => hc₁.2 (by rw [hxt])
-            have hy : y ≠ G.t := fun hyt => hc₂.2 (by rw [hyt])
-            have hcmx : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-            have hcmy : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-            change grC.connectedComponentMk (G.closeMap x) = grC.connectedComponentMk (G.closeMap y) at h
-            rw [hcmx, hcmy] at h
-            have hr := hreach_back ⟨x, hx⟩ ⟨y, hy⟩ (SimpleGraph.ConnectedComponent.exact h)
-            rcases hr with hr | ⟨hr | hr, _⟩
-            · exact SimpleGraph.ConnectedComponent.sound hr
-            · exfalso; exact hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            · exfalso; exact hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-    · intro c
+          · apply SimpleGraph.Adj.reachable
+            simp only [GS, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+            exact ⟨⟨i, hiS, Sym2.eq_swap⟩, Ne.symm hab⟩
+        · rw [dif_neg hxy, dif_pos (SimpleGraph.Reachable.refl _)]
+      · simp only [substEmbed, dif_neg hvx, dif_neg hvy, hΦ_inr]
+  have hΦ_eq : ∀ {z1 z2 : (G.substFam H).V}, GM.Reachable z1 z2 → Φ z1 = Φ z2 := by
+    intro z1 z2 hr
+    obtain ⟨w⟩ := hr
+    induction w with
+    | nil => rfl
+    | @cons p q r hpq _ ih =>
+      rw [← ih]
+      simp only [GM, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq] at hpq
+      rcases hpq.1 with ⟨⟨i, e⟩, heM, heq⟩
+      have heMi : e ∈ M' i := Finset.mem_filter.mpr ⟨Finset.mem_univ _, heM⟩
+      have hab : (GH i).Reachable ((H i).a e) ((H i).b e) := by
+        by_cases he : (H i).a e = (H i).b e
+        · rw [he]
+        · apply SimpleGraph.Adj.reachable
+          simp only [GH, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+          exact ⟨⟨e, heMi, rfl⟩, he⟩
+      have hsame : Φ (substEmbed G H i ((H i).a e)) = Φ (substEmbed G H i ((H i).b e)) := by
+        rw [hΦ_embed, hΦ_embed]
+        by_cases hax : (GH i).Reachable ((H i).a e) (H i).x
+        · rw [dif_pos hax, dif_pos (hab.symm.trans hax)]
+        · have hbx : ¬ (GH i).Reachable ((H i).b e) (H i).x := fun h => hax (hab.trans h)
+          rw [dif_neg hax, dif_neg hbx]
+          by_cases hay : (GH i).Reachable ((H i).a e) (H i).y
+          · rw [dif_pos hay, dif_pos (hab.symm.trans hay)]
+          · have hby : ¬ (GH i).Reachable ((H i).b e) (H i).y := fun h => hay (hab.trans h)
+            rw [dif_neg hay, dif_neg hby]
+            congr 1; congr 1; apply Subtype.ext
+            exact SimpleGraph.ConnectedComponent.sound hab
+      rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact hsame
+      · exact hsame.symm
+  have hΦ_back : ∀ {z1 z2 : (G.substFam H).V}, Φ z1 = Φ z2 → GM.Reachable z1 z2 := by
+    -- First show every z with Φ z = Sum.inl c is reachable to Sum.inl w for any w ∈ c
+    have hto_base : ∀ (z : (G.substFam H).V) (w : G.V),
+        Φ z = Sum.inl (GS.connectedComponentMk w) → GM.Reachable z (Sum.inl w) := by
+      intro z w hz
+      cases z with
+      | inl w0 =>
+        rw [hΦ_inl] at hz
+        injection hz with hz
+        exact hbase_reach (SimpleGraph.ConnectedComponent.exact hz)
+      | inr p =>
+        rcases p with ⟨i, ⟨u, hux0, huy0⟩⟩
+        rw [hΦ_inr] at hz
+        split_ifs at hz with hux huy
+        · injection hz with hz
+          have h1 := hembed_reach i hux
+          simp only [substEmbed, dif_neg hux0, dif_neg huy0, ↓reduceDIte] at h1
+          exact h1.trans (hbase_reach (SimpleGraph.ConnectedComponent.exact hz))
+        · injection hz with hz
+          have h1 := hembed_reach i huy
+          simp only [substEmbed, dif_neg hux0, dif_neg huy0, dif_neg (H i).hxy.symm, ↓reduceDIte] at h1
+          exact h1.trans (hbase_reach (SimpleGraph.ConnectedComponent.exact hz))
+    intro z1 z2 h
+    cases h1 : Φ z1 with
+    | inl c =>
       induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ x =>
-        by_cases hxs : gr.connectedComponentMk x.1 = gr.connectedComponentMk G.s
-        · refine ⟨none, ?_⟩
-          change grC.connectedComponentMk sC = grC.connectedComponentMk x
-          have hcm : G.closeMap x.1 = x := by simp [closeMap, x.2]
-          rw [← hcm, ← hstC1]
-          exact SimpleGraph.ConnectedComponent.sound
-            (hmap_reach G.s x.1 (SimpleGraph.ConnectedComponent.exact hxs).symm)
-        · by_cases hxt : gr.connectedComponentMk x.1 = gr.connectedComponentMk G.t
-          · refine ⟨none, ?_⟩
-            change grC.connectedComponentMk sC = grC.connectedComponentMk x
-            have hcm : G.closeMap x.1 = x := by simp [closeMap, x.2]
-            rw [← hcm, ← hstC2]
-            exact SimpleGraph.ConnectedComponent.sound
-              (hmap_reach G.t x.1 (SimpleGraph.ConnectedComponent.exact hxt).symm)
-          · refine ⟨some ⟨gr.connectedComponentMk x.1, hxs, hxt⟩, ?_⟩
-            change grC.connectedComponentMk (G.closeMap x.1) = grC.connectedComponentMk x
-            have hcm : G.closeMap x.1 = x := by simp [closeMap, x.2]
-            rw [hcm]
-  rw [comp, ← Nat.card_congr (Equiv.ofBijective φ hbij), Nat.card_eq_fintype_card,
-    Fintype.card_option, intComp, Nat.card_eq_fintype_card]
+      | h w =>
+        exact (hto_base z1 w h1).trans (hto_base z2 w (h.symm.trans h1)).symm
+    | inr p =>
+      rcases p with ⟨i, c⟩
+      have h2 := h.symm.trans h1
+      cases z1 with
+      | inl _ => rw [hΦ_inl] at h1; cases h1
+      | inr p1 =>
+        rcases p1 with ⟨i1, ⟨u1, h1x, h1y⟩⟩
+        cases z2 with
+        | inl _ => rw [hΦ_inl] at h2; cases h2
+        | inr p2 =>
+          rcases p2 with ⟨i2, ⟨u2, h2x, h2y⟩⟩
+          rw [hΦ_inr] at h1 h2
+          split_ifs at h1 with a1 b1
+          split_ifs at h2 with a2 b2
+          injection h1 with h1
+          injection h2 with h2
+          have hi1 : i1 = i := congrArg Sigma.fst h1
+          have hi2 : i2 = i := congrArg Sigma.fst h2
+          subst hi1; subst hi2
+          have hc1 : (GH i2).connectedComponentMk u1 = c.1 :=
+            congrArg Subtype.val (eq_of_heq (Sigma.mk.inj_iff.mp h1).2)
+          have hc2 : (GH i2).connectedComponentMk u2 = c.1 :=
+            congrArg Subtype.val (eq_of_heq (Sigma.mk.inj_iff.mp h2).2)
+          have hr : (GH i2).Reachable u1 u2 :=
+            SimpleGraph.ConnectedComponent.exact (hc1.trans hc2.symm)
+          have hgm := hembed_reach i2 hr
+          simpa only [substEmbed, dif_neg h1x, dif_neg h1y, dif_neg h2x, dif_neg h2y] using hgm
+  constructor
+  · change GM.Reachable (Sum.inl G.x) (Sum.inl G.y) ↔ GS.Reachable G.x G.y
+    constructor
+    · intro h
+      have hφ := hΦ_eq h
+      rw [hΦ_inl, hΦ_inl] at hφ
+      injection hφ with hφ
+      exact SimpleGraph.ConnectedComponent.exact hφ
+    · exact hbase_reach
+  · let mapC : GM.ConnectedComponent → Target :=
+      Quot.lift Φ (fun _ _ h => hΦ_eq h)
+    have hbij : Function.Bijective mapC := by
+      constructor
+      · intro c1 c2 h
+        induction c1 using SimpleGraph.ConnectedComponent.ind with
+        | h z1 =>
+          induction c2 using SimpleGraph.ConnectedComponent.ind with
+          | h z2 => exact SimpleGraph.ConnectedComponent.sound (hΦ_back h)
+      · rintro (c | ⟨i, ⟨c, hcx, hcy⟩⟩)
+        · induction c using SimpleGraph.ConnectedComponent.ind with
+          | h w => exact ⟨GM.connectedComponentMk (Sum.inl w), rfl⟩
+        · induction c using SimpleGraph.ConnectedComponent.ind with
+          | h u =>
+            have hux : ¬ (GH i).Reachable u (H i).x :=
+              fun h => hcx (SimpleGraph.ConnectedComponent.sound h)
+            have huy : ¬ (GH i).Reachable u (H i).y :=
+              fun h => hcy (SimpleGraph.ConnectedComponent.sound h)
+            have hux0 : u ≠ (H i).x := fun h => hux (h ▸ SimpleGraph.Reachable.refl _)
+            have huy0 : u ≠ (H i).y := fun h => huy (h ▸ SimpleGraph.Reachable.refl _)
+            refine ⟨GM.connectedComponentMk (Sum.inr ⟨i, ⟨u, hux0, huy0⟩⟩), ?_⟩
+            change Φ (Sum.inr ⟨i, ⟨u, hux0, huy0⟩⟩) = _
+            rw [hΦ_inr, dif_neg hux, dif_neg huy]
+    have hcard := Nat.card_congr (Equiv.ofBijective mapC hbij)
+    simp only [gComp, Nat.card_eq_fintype_card] at hcard ⊢
+    rw [hcard]
+    simp only [Target, Fintype.card_sum, Fintype.card_sigma]
+    congr 1
+    apply Finset.sum_congr rfl
+    intro i _
+    by_cases hiS : i ∈ S
+    · rw [if_pos hiS]
+      have hconn : (H i).conn (M' i) := by
+        simp only [S, Finset.mem_filter, Finset.mem_univ, true_and] at hiS; exact hiS
+      have hxy_eq : (GH i).connectedComponentMk (H i).x = (GH i).connectedComponentMk (H i).y :=
+        SimpleGraph.ConnectedComponent.sound hconn
+      have heq : PureComp i ≃ {c : (GH i).ConnectedComponent // c ≠ (GH i).connectedComponentMk (H i).x} :=
+        ⟨fun ⟨c, h1, _⟩ => ⟨c, h1⟩, fun ⟨c, h1⟩ => ⟨c, h1, by rwa [← hxy_eq]⟩,
+          fun ⟨_, _, _⟩ => rfl, fun ⟨_, _⟩ => rfl⟩
+      rw [Fintype.card_congr heq, Fintype.card_subtype_compl, Fintype.card_subtype_eq]
+    · rw [if_neg hiS]
+      have hnc : ¬ (H i).conn (M' i) := fun h => hiS (Finset.mem_filter.mpr ⟨Finset.mem_univ i, h⟩)
+      have hxy_ne : (GH i).connectedComponentMk (H i).x ≠ (GH i).connectedComponentMk (H i).y :=
+        fun h => hnc (SimpleGraph.ConnectedComponent.exact h)
+      have heq : PureComp i ≃ {c : (GH i).ConnectedComponent //
+          c ∉ ({(GH i).connectedComponentMk (H i).x, (GH i).connectedComponentMk (H i).y} :
+            Finset (GH i).ConnectedComponent)} :=
+        ⟨fun ⟨c, h1, h2⟩ => ⟨c, by simp [h1, h2]⟩,
+          fun ⟨c, h⟩ => ⟨c, by simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at h; exact h.1,
+            by simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at h; exact h.2⟩,
+          fun ⟨_, _, _⟩ => rfl, fun ⟨_, _⟩ => rfl⟩
+      rw [Fintype.card_congr heq, Fintype.card_subtype_compl,
+        Fintype.card_coe, Finset.card_pair hxy_ne]
 
-lemma rc_close (G : TwoTerm) (q v : ℝ) :
-    rc G.closeA G.closeB q v = q * (G.zSame q v + G.zDiff q v) := by
+/-! ### Section 2B: Algebraic formulas for `substFam`, `edge`, `par`, `ser`, `subst`, and `SPGraph` duality -/
+
+open scoped Classical in
+lemma substFam_A_B (G : TTG) (H : G.E → TTG) (q v : ℝ) :
+    (G.substFam H).A q v =
+      ∑ S ∈ (Finset.univ : Finset G.E).powerset.filter (fun S => G.conn S),
+        q ^ (gComp G.a G.b S - 1) *
+          (∏ i ∈ S, (H i).A q v) * (∏ i ∈ Finset.univ \ S, (H i).B q v) ∧
+    (G.substFam H).B q v =
+      ∑ S ∈ (Finset.univ : Finset G.E).powerset.filter (fun S => ¬ G.conn S),
+        q ^ (gComp G.a G.b S - 2) *
+          (∏ i ∈ S, (H i).A q v) * (∏ i ∈ Finset.univ \ S, (H i).B q v) := by
   classical
-  unfold rc zSame zDiff sameSet diffSet
-  rw [mul_add, Finset.mul_sum, Finset.mul_sum]
-  rw [← Finset.sum_filter_add_sum_filter_not (Finset.univ : Finset G.E).powerset
-    (fun A => (graphOf G.a G.b A).Reachable G.s G.t)]
-  congr 1
-  · refine Finset.sum_congr rfl ?_
-    intro A _
-    rw [comp_close G A, pow_succ]
-    ring
-  · refine Finset.sum_congr rfl ?_
-    intro A _
-    rw [comp_close G A, pow_succ]
-    ring
+  -- Bijection between subsets M of Σ i, (H i).E and tuples f : ∀ i, Finset (H i).E
+  let toTuple : Finset (Σ i : G.E, (H i).E) → (∀ i : G.E, Finset (H i).E) :=
+    fun M i => Finset.univ.filter (fun e => ⟨i, e⟩ ∈ M)
+  let ofTuple : (∀ i : G.E, Finset (H i).E) → Finset (Σ i : G.E, (H i).E) :=
+    fun f => Finset.univ.sigma f
+  have hleft : ∀ M, ofTuple (toTuple M) = M := fun M => by
+    ext ⟨i, e⟩; simp [ofTuple, toTuple]
+  have hright : ∀ f, toTuple (ofTuple f) = f := fun f => by
+    funext i; ext e; simp [ofTuple, toTuple]
+  have hcard_of : ∀ f, (ofTuple f).card = ∑ i : G.E, (f i).card := fun f => by
+    simp [ofTuple, Finset.card_sigma]
+  let connSet : (∀ i : G.E, Finset (H i).E) → Finset G.E :=
+    fun f => Finset.univ.filter (fun i => (H i).conn (f i))
+  have hterm : ∀ (d : ℕ) (P : Finset G.E → Prop) [DecidablePred P]
+      (hd : ∀ S, P S → d ≤ gComp G.a G.b S),
+      (∑ M ∈ (Finset.univ : Finset (Σ i : G.E, (H i).E)).powerset.filter (fun M => P (connSet (toTuple M))),
+        q ^ (gComp (G.substFam H).a (G.substFam H).b M - d) * v ^ M.card) =
+      ∑ S ∈ (Finset.univ : Finset G.E).powerset.filter P,
+        q ^ (gComp G.a G.b S - d) *
+          (∏ i ∈ S, (H i).A q v) * (∏ i ∈ Finset.univ \ S, (H i).B q v) := by
+    intro d P _ hd
+    -- Reindex M by f : ∀ i, Finset (H i).E
+    have h1 : (∑ M ∈ (Finset.univ : Finset (Σ i : G.E, (H i).E)).powerset.filter
+        (fun M => P (connSet (toTuple M))),
+        q ^ (gComp (G.substFam H).a (G.substFam H).b M - d) * v ^ M.card) =
+      ∑ f ∈ (Finset.univ : Finset (∀ i : G.E, Finset (H i).E)).filter (fun f => P (connSet f)),
+        q ^ (gComp G.a G.b (connSet f) - d) *
+          ∏ i : G.E, (q ^ (if i ∈ connSet f then gComp (H i).a (H i).b (f i) - 1
+            else gComp (H i).a (H i).b (f i) - 2) * v ^ (f i).card) := by
+      refine Finset.sum_bij (fun M _ => toTuple M) ?_ ?_ ?_ ?_
+      · intro M hM
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hM ⊢
+        exact hM.2
+      · intro M1 _ M2 _ h
+        rw [← hleft M1, ← hleft M2, h]
+      · intro f hf
+        refine ⟨ofTuple f, ?_, hright f⟩
+        simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and, hright]
+        exact (Finset.mem_filter.mp hf).2
+      · intro M hM
+        have hP : P (connSet (toTuple M)) := (Finset.mem_filter.mp hM).2
+        have hrc := (substFam_reach_and_comp G H M).2
+        dsimp only at hrc
+        change gComp (G.substFam H).a (G.substFam H).b M =
+          gComp G.a G.b (connSet (toTuple M)) +
+            ∑ i : G.E, if i ∈ connSet (toTuple M) then gComp (H i).a (H i).b (toTuple M i) - 1
+              else gComp (H i).a (H i).b (toTuple M i) - 2 at hrc
+        have hdS := hd (connSet (toTuple M)) hP
+        have hsub : gComp (G.substFam H).a (G.substFam H).b M - d =
+            (gComp G.a G.b (connSet (toTuple M)) - d) +
+              ∑ i : G.E, if i ∈ connSet (toTuple M) then gComp (H i).a (H i).b (toTuple M i) - 1
+                else gComp (H i).a (H i).b (toTuple M i) - 2 := by omega
+        have hMcard : M.card = ∑ i : G.E, (toTuple M i).card := by
+          rw [← hcard_of (toTuple M), hleft M]
+        rw [hsub, pow_add, hMcard, Finset.prod_mul_distrib, Finset.prod_pow_eq_pow_sum,
+          Finset.prod_pow_eq_pow_sum, mul_assoc]
+    rw [h1]
+    -- Group by S = connSet f
+    rw [← Finset.sum_fiberwise_of_maps_to
+      (g := connSet) (t := (Finset.univ : Finset G.E).powerset.filter P)
+      (fun f hf => Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _),
+        (Finset.mem_filter.mp hf).2⟩)]
+    apply Finset.sum_congr rfl
+    intro S hS
+    -- On fiber connSet f = S, rewrite connSet f to S and pull out q ^ (gComp G S - d)
+    have hfib : (∑ f ∈ (Finset.univ.filter (fun f => P (connSet f))).filter (fun f => connSet f = S),
+        q ^ (gComp G.a G.b (connSet f) - d) *
+          ∏ i : G.E, (q ^ (if i ∈ connSet f then gComp (H i).a (H i).b (f i) - 1
+            else gComp (H i).a (H i).b (f i) - 2) * v ^ (f i).card)) =
+      q ^ (gComp G.a G.b S - d) *
+        ∑ f ∈ Fintype.piFinset (fun i : G.E =>
+          if i ∈ S then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+          else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)),
+          ∏ i : G.E, (q ^ (if i ∈ S then gComp (H i).a (H i).b (f i) - 1
+            else gComp (H i).a (H i).b (f i) - 2) * v ^ (f i).card) := by
+      rw [Finset.mul_sum]
+      have hset : (Finset.univ.filter (fun f => P (connSet f))).filter (fun f => connSet f = S) =
+          Fintype.piFinset (fun i : G.E =>
+            if i ∈ S then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+            else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)) := by
+        ext f
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and, Fintype.mem_piFinset]
+        constructor
+        · rintro ⟨_, rfl⟩ i
+          by_cases hi : (H i).conn (f i)
+          · have : i ∈ connSet f := Finset.mem_filter.mpr ⟨Finset.mem_univ i, hi⟩
+            rw [if_pos this]
+            exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _), hi⟩
+          · have : i ∉ connSet f := by simp [connSet, hi]
+            rw [if_neg this]
+            exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _), hi⟩
+        · intro hf
+          have hcs : connSet f = S := by
+            ext i
+            have hfi := hf i
+            by_cases hi : i ∈ S
+            · rw [if_pos hi] at hfi
+              simp only [connSet, Finset.mem_filter, Finset.mem_univ, true_and]
+              exact ⟨fun _ => hi, fun _ => (Finset.mem_filter.mp hfi).2⟩
+            · rw [if_neg hi] at hfi
+              simp only [connSet, Finset.mem_filter, Finset.mem_univ, true_and]
+              exact ⟨fun hc => absurd hc (Finset.mem_filter.mp hfi).2, fun hs => absurd hs hi⟩
+          exact ⟨hcs ▸ (Finset.mem_filter.mp hS).2, hcs⟩
+      rw [hset]
+      apply Finset.sum_congr rfl
+      intro f hf
+      have hcs : connSet f = S := by
+        ext i
+        have hfi := Fintype.mem_piFinset.mp hf i
+        by_cases hi : i ∈ S
+        · rw [if_pos hi] at hfi
+          simp only [connSet, Finset.mem_filter, Finset.mem_univ, true_and]
+          exact ⟨fun _ => hi, fun _ => (Finset.mem_filter.mp hfi).2⟩
+        · rw [if_neg hi] at hfi
+          simp only [connSet, Finset.mem_filter, Finset.mem_univ, true_and]
+          exact ⟨fun hc => absurd hc (Finset.mem_filter.mp hfi).2, fun hs => absurd hs hi⟩
+      rw [hcs]
+    have hpi : (∑ f ∈ Fintype.piFinset (fun i : G.E =>
+          if i ∈ S then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+          else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)),
+          ∏ i : G.E, (q ^ (if i ∈ S then gComp (H i).a (H i).b (f i) - 1
+            else gComp (H i).a (H i).b (f i) - 2) * v ^ (f i).card)) =
+        ∏ i : G.E, ∑ T ∈ (if i ∈ S
+            then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+            else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)),
+          (q ^ (if i ∈ S then gComp (H i).a (H i).b T - 1
+            else gComp (H i).a (H i).b T - 2) * v ^ T.card) := by
+      let t : ∀ i : G.E, Finset (Finset (H i).E) := fun i =>
+        if i ∈ S then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+        else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)
+      let g : ∀ i : G.E, Finset (H i).E → ℝ := fun i T =>
+        q ^ (if i ∈ S then gComp (H i).a (H i).b T - 1
+          else gComp (H i).a (H i).b T - 2) * v ^ T.card
+      change (∑ f ∈ Fintype.piFinset t, ∏ i, g i (f i)) = ∏ i, ∑ T ∈ t i, g i T
+      let g' : ∀ i : G.E, {T // T ∈ t i} → ℝ := fun i x => g i x.1
+      have h1 : (∑ f ∈ Fintype.piFinset t, ∏ i, g i (f i)) =
+          ∑ f : (∀ i : G.E, {T // T ∈ t i}), ∏ i, g' i (f i) := by
+        symm
+        refine Finset.sum_bij (fun f _ => fun i => (f i).1)
+          (fun f _ => Fintype.mem_piFinset.mpr fun i => (f i).2)
+          (fun f1 _ f2 _ h => funext fun i => Subtype.ext (congrFun h i))
+          (fun f hf => ⟨fun i => ⟨f i, Fintype.mem_piFinset.mp hf i⟩, Finset.mem_univ _, rfl⟩)
+          (fun _ _ => rfl)
+      rw [h1, ← Fintype.prod_sum]
+      apply Finset.prod_congr rfl
+      intro i _
+      exact Finset.sum_coe_sort (t i) (g i)
+    rw [hfib, hpi, mul_assoc]
+    congr 1
+    have hprod : (∏ i : G.E, ∑ T ∈ (if i ∈ S
+        then (Finset.univ : Finset (H i).E).powerset.filter (fun T => (H i).conn T)
+        else (Finset.univ : Finset (H i).E).powerset.filter (fun T => ¬ (H i).conn T)),
+        q ^ (if i ∈ S then gComp (H i).a (H i).b T - 1 else gComp (H i).a (H i).b T - 2) * v ^ T.card) =
+      ∏ i : G.E, if i ∈ S then (H i).A q v else (H i).B q v := by
+      apply Finset.prod_congr rfl
+      intro i _
+      by_cases hi : i ∈ S
+      · simp only [if_pos hi, TTG.A]
+      · simp only [if_neg hi, TTG.B]
+    rw [hprod, ← Finset.prod_mul_prod_compl S (fun i => if i ∈ S then (H i).A q v else (H i).B q v)]
+    congr 1
+    · exact Finset.prod_congr rfl fun i hi => by rw [if_pos hi]
+    · have hcompl : Sᶜ = Finset.univ \ S := Finset.compl_eq_univ_sdiff S
+      rw [hcompl]
+      exact Finset.prod_congr rfl fun i hi => by rw [if_neg (Finset.mem_sdiff.mp hi).2]
+  constructor
+  · have hA := hterm 1 G.conn (fun S _ => G.gComp_ge_one S)
+    rw [← hA]
+    have hf : (Finset.univ : Finset (G.substFam H).E).powerset.filter (fun M => (G.substFam H).conn M) =
+        (Finset.univ : Finset (Σ i : G.E, (H i).E)).powerset.filter (fun M => G.conn (connSet (toTuple M))) := by
+      ext M
+      constructor
+      · intro hM
+        exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _),
+          (substFam_reach_and_comp G H M).1.mp (Finset.mem_filter.mp hM).2⟩
+      · intro hM
+        exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _),
+          (substFam_reach_and_comp G H M).1.mpr (Finset.mem_filter.mp hM).2⟩
+    exact Finset.sum_congr hf (fun _ _ => rfl)
+  · have hB := hterm 2 (fun S => ¬ G.conn S) (fun S hS => G.gComp_ge_two hS)
+    rw [← hB]
+    have hf : (Finset.univ : Finset (G.substFam H).E).powerset.filter (fun M => ¬ (G.substFam H).conn M) =
+        (Finset.univ : Finset (Σ i : G.E, (H i).E)).powerset.filter (fun M => ¬ G.conn (connSet (toTuple M))) := by
+      ext M
+      constructor
+      · intro hM
+        exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _),
+          (not_congr (substFam_reach_and_comp G H M).1).mp (Finset.mem_filter.mp hM).2⟩
+      · intro hM
+        exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.subset_univ _),
+          (not_congr (substFam_reach_and_comp G H M).1).mpr (Finset.mem_filter.mp hM).2⟩
+    exact Finset.sum_congr hf (fun _ _ => rfl)
 
-def singleEdge : TwoTerm where
-  V := Bool
+/-! ### Concrete constructors: `edge`, `par`, `ser`, `subst`, `parPow`, `serPow` -/
+
+abbrev TTG.edge : TTG where
+  V := Fin 2
   E := Unit
-  a := fun _ => false
-  b := fun _ => true
-  s := false
-  t := true
-  hst := Bool.false_ne_true
+  a _ := 0
+  b _ := 1
+  x := 0
+  y := 1
+  hxy := by decide
 
-lemma singleEdge_loopless : singleEdge.Loopless := fun _ => Bool.false_ne_true
+abbrev TTG.dipole2 : TTG where
+  V := Fin 2
+  E := Bool
+  a _ := 0
+  b _ := 1
+  x := 0
+  y := 1
+  hxy := by decide
 
-lemma singleEdge_zSame (q v : ℝ) : singleEdge.zSame q v = v := by
+abbrev TTG.path2 : TTG where
+  V := Fin 3
+  E := Bool
+  a b := if b then 0 else 2
+  b b := if b then 2 else 1
+  x := 0
+  y := 1
+  hxy := by decide
+
+def TTG.par (F1 F2 : TTG) : TTG :=
+  TTG.dipole2.substFam (fun b : Bool => Bool.rec F2 F1 b)
+
+def TTG.ser (F1 F2 : TTG) : TTG :=
+  TTG.path2.substFam (fun b : Bool => Bool.rec F2 F1 b)
+
+def TTG.subst (G H : TTG) : TTG :=
+  G.substFam (fun _ => H)
+
+def TTG.parPow (F : TTG) : ℕ → TTG
+  | 0 => F
+  | n + 1 => (F.parPow n).par F
+
+def TTG.serPow (F : TTG) : ℕ → TTG
+  | 0 => F
+  | n + 1 => (F.serPow n).ser F
+
+lemma TTG.edge_A_B (q v : ℝ) : TTG.edge.A q v = v ∧ TTG.edge.B q v = 1 := by
   classical
-  have h1 : singleEdge.sameSet = {Finset.univ} := by
-    ext A
-    simp only [sameSet, Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and,
-      Finset.mem_singleton]
-    constructor
-    · intro hr
-      by_contra hne
-      have hempty : A = ∅ := by
-        ext x
-        have hx : x = () := Unit.ext x ()
-        simp only [Finset.notMem_empty, iff_false]
-        intro hmem
-        apply hne
-        ext y
-        have hy : y = x := Unit.ext y x
-        rw [hy]
-        exact ⟨fun _ => Finset.mem_univ _, fun _ => hmem⟩
-      subst hempty
-      rcases hr with ⟨p⟩
-      cases p with
-      | cons hadj _ => simp [graphOf_adj] at hadj
-    · rintro rfl
-      exact SimpleGraph.Adj.reachable
-        ((graphOf_adj singleEdge.a singleEdge.b Finset.univ false true).mpr
-          ⟨Bool.false_ne_true, (), Finset.mem_univ (), Or.inl ⟨rfl, rfl⟩⟩)
-  unfold zSame
-  rw [h1, Finset.sum_singleton]
-  have hint : singleEdge.intComp Finset.univ = 0 := by
-    unfold intComp
-    rw [Nat.card_eq_fintype_card, Fintype.card_eq_zero_iff]
-    refine ⟨fun ⟨c, h1, h2⟩ => ?_⟩
-    induction c using SimpleGraph.ConnectedComponent.ind with
-    | _ x => cases x
-             · exact h1 rfl
-             · exact h2 rfl
-  have hcard : (Finset.univ : Finset singleEdge.E).card = 1 := rfl
-  rw [hint, hcard, pow_zero, pow_one, one_mul]
+  have h1 : TTG.edge.conn ({()} : Finset TTG.edge.E) := by
+    apply SimpleGraph.Adj.reachable
+    simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+    exact ⟨⟨(), Finset.mem_singleton_self (), trivial⟩, by decide⟩
+  have h0 : ¬ TTG.edge.conn (∅ : Finset TTG.edge.E) := by
+    intro hr
+    have hempty : edgeGraph TTG.edge.a TTG.edge.b (∅ : Finset TTG.edge.E) = ⊥ := by
+      ext u w; simp [edgeGraph]
+    change (edgeGraph TTG.edge.a TTG.edge.b (∅ : Finset TTG.edge.E)).Reachable TTG.edge.x TTG.edge.y at hr
+    rw [hempty] at hr
+    exact absurd (SimpleGraph.reachable_bot.mp hr) TTG.edge.hxy
+  have hc0 : gComp TTG.edge.a TTG.edge.b (∅ : Finset TTG.edge.E) = 2 := by
+    rw [gComp_empty]; rfl
+  have hc1 : gComp TTG.edge.a TTG.edge.b ({()} : Finset TTG.edge.E) = 1 := by
+    have hi := gComp_insert_eq TTG.edge.a TTG.edge.b (∅ : Finset TTG.edge.E) (() : TTG.edge.E)
+    have hins : insert (() : TTG.edge.E) (∅ : Finset TTG.edge.E) = {()} := by
+      ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton]
+    rw [hins] at hi
+    rw [hi, if_neg (by exact h0), hc0]
+  have hpow : (Finset.univ : Finset TTG.edge.E).powerset = {∅, {()}} := by decide
+  constructor
+  · unfold TTG.A
+    rw [hpow, Finset.filter_insert, if_neg h0, Finset.filter_singleton, if_pos h1,
+      Finset.sum_singleton, hc1]
+    have hcard : ({()} : Finset TTG.edge.E).card = 1 := Finset.card_singleton _
+    rw [hcard]; simp
+  · unfold TTG.B
+    rw [hpow, Finset.filter_insert, if_pos h0, Finset.filter_singleton, if_neg (not_not.mpr h1),
+      show insert (∅ : Finset TTG.edge.E) (∅ : Finset (Finset TTG.edge.E)) = {∅} by
+        ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton],
+      Finset.sum_singleton, hc0]
+    simp only [Nat.sub_self, pow_zero, Finset.card_empty, mul_one]
 
-lemma singleEdge_zDiff (q v : ℝ) : singleEdge.zDiff q v = 1 := by
-  classical
-  have h1 : singleEdge.diffSet = {∅} := by
-    ext A
-    simp only [diffSet, Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and,
-      Finset.mem_singleton]
-    constructor
-    · intro hnr
-      ext x
-      simp only [Finset.notMem_empty, iff_false]
-      intro hmem
-      apply hnr
-      exact SimpleGraph.Adj.reachable
-        ((graphOf_adj singleEdge.a singleEdge.b A false true).mpr
-          ⟨Bool.false_ne_true, x, hmem, Or.inl ⟨rfl, rfl⟩⟩)
-    · rintro rfl ⟨p⟩
-      cases p with
-      | cons hadj _ => simp [graphOf_adj] at hadj
-  unfold zDiff
-  rw [h1, Finset.sum_singleton]
-  have hint : singleEdge.intComp ∅ = 0 := by
-    unfold intComp
-    rw [Nat.card_eq_fintype_card, Fintype.card_eq_zero_iff]
-    refine ⟨fun ⟨c, h1, h2⟩ => ?_⟩
-    induction c using SimpleGraph.ConnectedComponent.ind with
-    | _ x => cases x
-             · exact h1 rfl
-             · exact h2 rfl
-  rw [hint, Finset.card_empty, pow_zero, pow_zero, one_mul]
-
-/-! ### Parallel composition -/
-
-abbrev parV (G₁ G₂ : TwoTerm) : Type :=
-  Option (Option ({x : G₁.V // x ≠ G₁.s ∧ x ≠ G₁.t} ⊕ {y : G₂.V // y ≠ G₂.s ∧ y ≠ G₂.t}))
-
-def parInL (G₁ G₂ : TwoTerm) (x : G₁.V) : parV G₁ G₂ :=
-  if h1 : x = G₁.s then none
-  else if h2 : x = G₁.t then some none
-  else some (some (Sum.inl ⟨x, h1, h2⟩))
-
-def parInR (G₁ G₂ : TwoTerm) (y : G₂.V) : parV G₁ G₂ :=
-  if h1 : y = G₂.s then none
-  else if h2 : y = G₂.t then some none
-  else some (some (Sum.inr ⟨y, h1, h2⟩))
-
-abbrev parallel (G₁ G₂ : TwoTerm) : TwoTerm where
-  V := parV G₁ G₂
-  E := G₁.E ⊕ G₂.E
-  a := Sum.elim (parInL G₁ G₂ ∘ G₁.a) (parInR G₁ G₂ ∘ G₂.a)
-  b := Sum.elim (parInL G₁ G₂ ∘ G₁.b) (parInR G₁ G₂ ∘ G₂.b)
-  s := none
-  t := some none
-  hst := by intro h; cases h
-
-lemma parInL_inj (G₁ G₂ : TwoTerm) : Function.Injective (parInL G₁ G₂) := by
-  intro x₁ x₂ h
-  by_cases h1 : x₁ = G₁.s <;> by_cases h2 : x₁ = G₁.t <;>
-  by_cases h3 : x₂ = G₁.s <;> by_cases h4 : x₂ = G₁.t <;>
-  simp_all [parInL]
-
-lemma parInR_inj (G₁ G₂ : TwoTerm) : Function.Injective (parInR G₁ G₂) := by
-  intro y₁ y₂ h
-  by_cases h1 : y₁ = G₂.s <;> by_cases h2 : y₁ = G₂.t <;>
-  by_cases h3 : y₂ = G₂.s <;> by_cases h4 : y₂ = G₂.t <;>
-  simp_all [parInR]
-
-lemma parInL_eq_parInR (G₁ G₂ : TwoTerm) (x : G₁.V) (y : G₂.V)
-    (h : parInL G₁ G₂ x = parInR G₁ G₂ y) :
-    (x = G₁.s ∧ y = G₂.s) ∨ (x = G₁.t ∧ y = G₂.t) := by
-  by_cases h1 : x = G₁.s <;> by_cases h2 : x = G₁.t <;>
-  by_cases h3 : y = G₂.s <;> by_cases h4 : y = G₂.t <;>
-  simp_all [parInL, parInR]
-
-lemma parallel_loopless {G₁ G₂ : TwoTerm} (h1 : G₁.Loopless) (h2 : G₂.Loopless) :
-    (parallel G₁ G₂).Loopless := by
-  rintro (i | j)
-  · intro h; exact h1 i (parInL_inj G₁ G₂ h)
-  · intro h; exact h2 j (parInR_inj G₁ G₂ h)
-
-lemma parallel_noDirectEdge {G₁ G₂ : TwoTerm} (h1 : G₁.NoDirectEdge) (h2 : G₂.NoDirectEdge) :
-    (parallel G₁ G₂).NoDirectEdge := by
-  have hLs : parInL G₁ G₂ G₁.s = none := by simp [parInL]
-  have hLt : parInL G₁ G₂ G₁.t = some none := by simp [parInL, G₁.hst.symm]
-  have hRs : parInR G₁ G₂ G₂.s = none := by simp [parInR]
-  have hRt : parInR G₁ G₂ G₂.t = some none := by simp [parInR, G₂.hst.symm]
-  rintro (i | j) (⟨ha, hb⟩ | ⟨ha, hb⟩)
-  · exact h1 i (Or.inl ⟨parInL_inj G₁ G₂ (ha.trans hLs.symm), parInL_inj G₁ G₂ (hb.trans hLt.symm)⟩)
-  · exact h1 i (Or.inr ⟨parInL_inj G₁ G₂ (ha.trans hLt.symm), parInL_inj G₁ G₂ (hb.trans hLs.symm)⟩)
-  · exact h2 j (Or.inl ⟨parInR_inj G₁ G₂ (ha.trans hRs.symm), parInR_inj G₁ G₂ (hb.trans hRt.symm)⟩)
-  · exact h2 j (Or.inr ⟨parInR_inj G₁ G₂ (ha.trans hRt.symm), parInR_inj G₁ G₂ (hb.trans hRs.symm)⟩)
-
-lemma parallel_reach_and_intComp (G₁ G₂ : TwoTerm) (A₁ : Finset G₁.E) (A₂ : Finset G₂.E) :
-    let P := parallel G₁ G₂
-    let A := A₁.disjSum A₂
-    ((graphOf P.a P.b A).Reachable P.s P.t ↔
-      (graphOf G₁.a G₁.b A₁).Reachable G₁.s G₁.t ∨ (graphOf G₂.a G₂.b A₂).Reachable G₂.s G₂.t) ∧
-    P.intComp A = G₁.intComp A₁ + G₂.intComp A₂ := by
-  classical
-  intro P A
-  let g1 := graphOf G₁.a G₁.b A₁
-  let g2 := graphOf G₂.a G₂.b A₂
-  let gP := graphOf P.a P.b A
-  have hLs : parInL G₁ G₂ G₁.s = P.s := by simp [parInL, P]
-  have hLt : parInL G₁ G₂ G₁.t = P.t := by simp [parInL, G₁.hst.symm, P]
-  have hRs : parInR G₁ G₂ G₂.s = P.s := by simp [parInR, P]
-  have hRt : parInR G₁ G₂ G₂.t = P.t := by simp [parInR, G₂.hst.symm, P]
-  have hL_adj : ∀ u w, g1.Adj u w → gP.Adj (parInL G₁ G₂ u) (parInL G₁ G₂ w) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj ⊢
-    rcases hadj with ⟨hne, i, hi, hpair⟩
-    refine ⟨fun h => hne (parInL_inj G₁ G₂ h), Sum.inl i, Finset.inl_mem_disjSum.mpr hi, ?_⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-    · exact Or.inr ⟨rfl, rfl⟩
-  have hR_adj : ∀ u w, g2.Adj u w → gP.Adj (parInR G₁ G₂ u) (parInR G₁ G₂ w) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj ⊢
-    rcases hadj with ⟨hne, j, hj, hpair⟩
-    refine ⟨fun h => hne (parInR_inj G₁ G₂ h), Sum.inr j, Finset.inr_mem_disjSum.mpr hj, ?_⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-    · exact Or.inr ⟨rfl, rfl⟩
-  have hL_reach : ∀ u w, g1.Reachable u w → gP.Reachable (parInL G₁ G₂ u) (parInL G₁ G₂ w) := by
-    intro u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hL_adj _ _ hadj).reachable.trans ih
-  have hR_reach : ∀ u w, g2.Reachable u w → gP.Reachable (parInR G₁ G₂ u) (parInR G₁ G₂ w) := by
-    intro u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hR_adj _ _ hadj).reachable.trans ih
-  -- First, any walk from an interior left vertex that never hits {s, t} stays in G₁
-  have hstep_cls : ∀ u w : P.V, gP.Adj u w →
-      (∃ x₁ x₂, u = parInL G₁ G₂ x₁ ∧ w = parInL G₁ G₂ x₂ ∧ g1.Adj x₁ x₂) ∨
-      (∃ y₁ y₂, u = parInR G₁ G₂ y₁ ∧ w = parInR G₁ G₂ y₂ ∧ g2.Adj y₁ y₂) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj
-    rcases hadj with ⟨hne, e, he, hpair⟩
-    rcases e with i | j
-    · have hi : i ∈ A₁ := Finset.inl_mem_disjSum.mp he
-      rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inl ⟨G₁.a i, G₁.b i, rfl, rfl, (graphOf_adj G₁.a G₁.b A₁ _ _).mpr
-          ⟨fun h => hne (congrArg (parInL G₁ G₂) h), i, hi, Or.inl ⟨rfl, rfl⟩⟩⟩
-      · exact Or.inl ⟨G₁.b i, G₁.a i, rfl, rfl, (graphOf_adj G₁.a G₁.b A₁ _ _).mpr
-          ⟨fun h => hne (congrArg (parInL G₁ G₂) h), i, hi, Or.inr ⟨rfl, rfl⟩⟩⟩
-    · have hj : j ∈ A₂ := Finset.inr_mem_disjSum.mp he
-      rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inr ⟨G₂.a j, G₂.b j, rfl, rfl, (graphOf_adj G₂.a G₂.b A₂ _ _).mpr
-          ⟨fun h => hne (congrArg (parInR G₁ G₂) h), j, hj, Or.inl ⟨rfl, rfl⟩⟩⟩
-      · exact Or.inr ⟨G₂.b j, G₂.a j, rfl, rfl, (graphOf_adj G₂.a G₂.b A₂ _ _).mpr
-          ⟨fun h => hne (congrArg (parInR G₁ G₂) h), j, hj, Or.inr ⟨rfl, rfl⟩⟩⟩
-  -- Show by walk induction that if neither G₁ nor G₂ connects s to t, then neither does P
-  have hst_iff : gP.Reachable P.s P.t ↔ g1.Reachable G₁.s G₁.t ∨ g2.Reachable G₂.s G₂.t := by
-    constructor
-    · intro hr
-      by_contra hneither
-      rw [not_or] at hneither
-      rcases hneither with ⟨hn1, hn2⟩
-      let S : Set P.V :=
-        {v | (∃ x, v = parInL G₁ G₂ x ∧ g1.Reachable G₁.s x) ∨
-             (∃ y, v = parInR G₁ G₂ y ∧ g2.Reachable G₂.s y)}
-      have hS_closed : ∀ u w, u ∈ S → gP.Adj u w → w ∈ S := by
-        intro u w hu hadj
-        rcases hstep_cls u w hadj with ⟨x₁, x₂, rfl, rfl, h1⟩ | ⟨y₁, y₂, rfl, rfl, h2⟩
-        · rcases hu with ⟨x, hx, hrx⟩ | ⟨y, hy, hry⟩
-          · cases parInL_inj G₁ G₂ hx
-            exact Or.inl ⟨x₂, rfl, hrx.trans h1.reachable⟩
-          · rcases parInL_eq_parInR G₁ G₂ x₁ y hy with ⟨rfl, _⟩ | ⟨_, rfl⟩
-            · exact Or.inl ⟨x₂, rfl, h1.reachable⟩
-            · exact False.elim (hn2 hry)
-        · rcases hu with ⟨x, hx, hrx⟩ | ⟨y, hy, hry⟩
-          · rcases parInL_eq_parInR G₁ G₂ x y₁ hx.symm with ⟨_, rfl⟩ | ⟨rfl, _⟩
-            · exact Or.inr ⟨y₂, rfl, h2.reachable⟩
-            · exact False.elim (hn1 hrx)
-          · cases parInR_inj G₁ G₂ hy
-            exact Or.inr ⟨y₂, rfl, hry.trans h2.reachable⟩
-      have hwalk : ∀ {u w}, gP.Walk u w → u ∈ S → w ∈ S := by
-        intro u w p hu
-        induction p with
-        | nil => exact hu
-        | cons hadj _ ih => exact ih (hS_closed _ _ hu hadj)
-      rcases hr with ⟨p⟩
-      have htS : P.t ∈ S := hwalk p (Or.inl ⟨G₁.s, hLs.symm, SimpleGraph.Reachable.refl _⟩)
-      rcases htS with ⟨x, hx, hrx⟩ | ⟨y, hy, hry⟩
-      · have hxt : x = G₁.t := parInL_inj G₁ G₂ (hx.symm.trans hLt.symm)
-        exact hn1 (hxt ▸ hrx)
-      · have hyt : y = G₂.t := parInR_inj G₁ G₂ (hy.symm.trans hRt.symm)
-        exact hn2 (hyt ▸ hry)
-    · rintro (h1 | h2)
-      · rw [← hLs, ← hLt]; exact hL_reach _ _ h1
-      · rw [← hRs, ← hRt]; exact hR_reach _ _ h2
-  -- Next, characterize interior reachability from an interior left vertex x (not reaching s, t in g1)
-  have hL_closed : ∀ (x₀ : G₁.V), ¬ g1.Reachable x₀ G₁.s → ¬ g1.Reachable x₀ G₁.t →
-      ∀ v, gP.Reachable (parInL G₁ G₂ x₀) v → ∃ x, v = parInL G₁ G₂ x ∧ g1.Reachable x₀ x := by
-    intro x₀ hns hnt v ⟨p⟩
-    let S : Set P.V := {w | ∃ x, w = parInL G₁ G₂ x ∧ g1.Reachable x₀ x}
-    have hclosed : ∀ u w, u ∈ S → gP.Adj u w → w ∈ S := by
-      intro u w ⟨x, hu, hrx⟩ hadj
-      rcases hstep_cls u w hadj with ⟨x₁, x₂, hx, hw, h1⟩ | ⟨y₁, y₂, hy, _, _⟩
-      · cases parInL_inj G₁ G₂ (hu.symm.trans hx)
-        exact ⟨x₂, hw, hrx.trans h1.reachable⟩
-      · exfalso
-        rcases parInL_eq_parInR G₁ G₂ x y₁ (hu.symm.trans hy) with ⟨rfl, _⟩ | ⟨rfl, _⟩
-        · exact hns hrx
-        · exact hnt hrx
-    have hwalk : ∀ {u w}, gP.Walk u w → u ∈ S → w ∈ S := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p ⟨x₀, rfl, SimpleGraph.Reachable.refl _⟩
-  have hR_closed : ∀ (y₀ : G₂.V), ¬ g2.Reachable y₀ G₂.s → ¬ g2.Reachable y₀ G₂.t →
-      ∀ v, gP.Reachable (parInR G₁ G₂ y₀) v → ∃ y, v = parInR G₁ G₂ y ∧ g2.Reachable y₀ y := by
-    intro y₀ hns hnt v ⟨p⟩
-    let S : Set P.V := {w | ∃ y, w = parInR G₁ G₂ y ∧ g2.Reachable y₀ y}
-    have hclosed : ∀ u w, u ∈ S → gP.Adj u w → w ∈ S := by
-      intro u w ⟨y, hu, hry⟩ hadj
-      rcases hstep_cls u w hadj with ⟨x₁, x₂, hx, _, _⟩ | ⟨y₁, y₂, hy, hw, h2⟩
-      · exfalso
-        rcases parInL_eq_parInR G₁ G₂ x₁ y (hx.symm.trans hu) with ⟨_, rfl⟩ | ⟨_, rfl⟩
-        · exact hns hry
-        · exact hnt hry
-      · cases parInR_inj G₁ G₂ (hu.symm.trans hy)
-        exact ⟨y₂, hw, hry.trans h2.reachable⟩
-    have hwalk : ∀ {u w}, gP.Walk u w → u ∈ S → w ∈ S := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p ⟨y₀, rfl, SimpleGraph.Reachable.refl _⟩
-  -- Build bijection between interior components of P and sum of interior components of G₁ and G₂
-  let φ : {c : g1.ConnectedComponent // c ≠ g1.connectedComponentMk G₁.s ∧ c ≠ g1.connectedComponentMk G₁.t} ⊕
-          {c : g2.ConnectedComponent // c ≠ g2.connectedComponentMk G₂.s ∧ c ≠ g2.connectedComponentMk G₂.t} →
-          {c : gP.ConnectedComponent // c ≠ gP.connectedComponentMk P.s ∧ c ≠ gP.connectedComponentMk P.t} :=
-    fun s =>
-      match s with
-      | Sum.inl ⟨c, hc⟩ =>
-        ⟨Quot.lift (fun x => gP.connectedComponentMk (parInL G₁ G₂ x))
-            (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hL_reach _ _ hr)) c,
-          by
-            induction c using SimpleGraph.ConnectedComponent.ind with
-            | _ x =>
-              have hns : ¬ g1.Reachable x G₁.s := fun h => hc.1 (SimpleGraph.ConnectedComponent.sound h)
-              have hnt : ¬ g1.Reachable x G₁.t := fun h => hc.2 (SimpleGraph.ConnectedComponent.sound h)
-              constructor
-              · intro h
-                rcases hL_closed x hns hnt P.s (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-                exact hns ((parInL_inj G₁ G₂ (hz.symm.trans hLs.symm)) ▸ hrz)
-              · intro h
-                rcases hL_closed x hns hnt P.t (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-                exact hnt ((parInL_inj G₁ G₂ (hz.symm.trans hLt.symm)) ▸ hrz)⟩
-      | Sum.inr ⟨c, hc⟩ =>
-        ⟨Quot.lift (fun y => gP.connectedComponentMk (parInR G₁ G₂ y))
-            (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hR_reach _ _ hr)) c,
-          by
-            induction c using SimpleGraph.ConnectedComponent.ind with
-            | _ y =>
-              have hns : ¬ g2.Reachable y G₂.s := fun h => hc.1 (SimpleGraph.ConnectedComponent.sound h)
-              have hnt : ¬ g2.Reachable y G₂.t := fun h => hc.2 (SimpleGraph.ConnectedComponent.sound h)
-              constructor
-              · intro h
-                rcases hR_closed y hns hnt P.s (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-                exact hns ((parInR_inj G₁ G₂ (hz.symm.trans hRs.symm)) ▸ hrz)
-              · intro h
-                rcases hR_closed y hns hnt P.t (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-                exact hnt ((parInR_inj G₁ G₂ (hz.symm.trans hRt.symm)) ▸ hrz)⟩
-  have hbij : Function.Bijective φ := by
-    constructor
-    · rintro (⟨c₁, hc₁⟩ | ⟨c₁, hc₁⟩) (⟨c₂, hc₂⟩ | ⟨c₂, hc₂⟩) h
-      · congr 1; apply Subtype.ext
-        have hval := congrArg Subtype.val h
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₂ =>
-            have hns : ¬ g1.Reachable x₁ G₁.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ g1.Reachable x₁ G₁.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hL_closed x₁ hns hnt (parInL G₁ G₂ x₂) (SimpleGraph.ConnectedComponent.exact hval) with ⟨z, hz, hrz⟩
-            cases parInL_inj G₁ G₂ hz
-            exact SimpleGraph.ConnectedComponent.sound hrz
-      · exfalso
-        have hval := congrArg Subtype.val h
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ y₂ =>
-            have hns : ¬ g1.Reachable x₁ G₁.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ g1.Reachable x₁ G₁.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hL_closed x₁ hns hnt (parInR G₁ G₂ y₂) (SimpleGraph.ConnectedComponent.exact hval) with ⟨z, hz, hrz⟩
-            rcases parInL_eq_parInR G₁ G₂ z y₂ hz.symm with ⟨rfl, _⟩ | ⟨rfl, _⟩
-            · exact hns hrz
-            · exact hnt hrz
-      · exfalso
-        have hval := congrArg Subtype.val h
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ y₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₂ =>
-            have hns : ¬ g2.Reachable y₁ G₂.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ g2.Reachable y₁ G₂.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hR_closed y₁ hns hnt (parInL G₁ G₂ x₂) (SimpleGraph.ConnectedComponent.exact hval) with ⟨z, hz, hrz⟩
-            rcases parInL_eq_parInR G₁ G₂ x₂ z hz with ⟨_, rfl⟩ | ⟨_, rfl⟩
-            · exact hns hrz
-            · exact hnt hrz
-      · congr 1; apply Subtype.ext
-        have hval := congrArg Subtype.val h
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ y₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ y₂ =>
-            have hns : ¬ g2.Reachable y₁ G₂.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ g2.Reachable y₁ G₂.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hR_closed y₁ hns hnt (parInR G₁ G₂ y₂) (SimpleGraph.ConnectedComponent.exact hval) with ⟨z, hz, hrz⟩
-            cases parInR_inj G₁ G₂ hz
-            exact SimpleGraph.ConnectedComponent.sound hrz
-    · rintro ⟨c, hc⟩
-      induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ v =>
-        rcases v with _ | (_ | (⟨x, hx1, hx2⟩ | ⟨y, hy1, hy2⟩))
-        · exfalso; exact hc.1 rfl
-        · exfalso; exact hc.2 rfl
-        · have hv : some (some (Sum.inl ⟨x, hx1, hx2⟩)) = parInL G₁ G₂ x := by
-            simp [parInL, hx1, hx2]
-          have hns : g1.connectedComponentMk x ≠ g1.connectedComponentMk G₁.s := fun h =>
-            hc.1 (by rw [hv, ← hLs]; exact SimpleGraph.ConnectedComponent.sound (hL_reach _ _ (SimpleGraph.ConnectedComponent.exact h)))
-          have hnt : g1.connectedComponentMk x ≠ g1.connectedComponentMk G₁.t := fun h =>
-            hc.2 (by rw [hv, ← hLt]; exact SimpleGraph.ConnectedComponent.sound (hL_reach _ _ (SimpleGraph.ConnectedComponent.exact h)))
-          refine ⟨Sum.inl ⟨g1.connectedComponentMk x, hns, hnt⟩, Subtype.ext ?_⟩
-          exact congrArg gP.connectedComponentMk hv.symm
-        · have hv : some (some (Sum.inr ⟨y, hy1, hy2⟩)) = parInR G₁ G₂ y := by
-            simp [parInR, hy1, hy2]
-          have hns : g2.connectedComponentMk y ≠ g2.connectedComponentMk G₂.s := fun h =>
-            hc.1 (by rw [hv, ← hRs]; exact SimpleGraph.ConnectedComponent.sound (hR_reach _ _ (SimpleGraph.ConnectedComponent.exact h)))
-          have hnt : g2.connectedComponentMk y ≠ g2.connectedComponentMk G₂.t := fun h =>
-            hc.2 (by rw [hv, ← hRt]; exact SimpleGraph.ConnectedComponent.sound (hR_reach _ _ (SimpleGraph.ConnectedComponent.exact h)))
-          refine ⟨Sum.inr ⟨g2.connectedComponentMk y, hns, hnt⟩, Subtype.ext ?_⟩
-          exact congrArg gP.connectedComponentMk hv.symm
-  refine ⟨hst_iff, ?_⟩
-  have hcard := Nat.card_congr (Equiv.ofBijective φ hbij)
-  rw [intComp, intComp, intComp, ← hcard, Nat.card_eq_fintype_card, Fintype.card_sum,
-    Nat.card_eq_fintype_card, Nat.card_eq_fintype_card]
-
-lemma parallel_zDiff (G₁ G₂ : TwoTerm) (q v : ℝ) :
-    (parallel G₁ G₂).zDiff q v = G₁.zDiff q v * G₂.zDiff q v := by
-  unfold zDiff
-  rw [Finset.sum_mul_sum, ← Finset.sum_product']
-  refine Finset.sum_nbij' (fun A => (A.preimage Sum.inl (by simp), A.preimage Sum.inr (by simp)))
-    (fun p => p.1.disjSum p.2) ?_ ?_ ?_ ?_ ?_
-  · intro A hA
-    have hA' : ¬ (graphOf (parallel G₁ G₂).a (parallel G₁ G₂).b A).Reachable
-        (parallel G₁ G₂).s (parallel G₁ G₂).t := by
-      simpa [diffSet] using hA
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    rw [hsplit] at hA'
-    have hst := (parallel_reach_and_intComp G₁ G₂
-      (A.preimage Sum.inl (by simp)) (A.preimage Sum.inr (by simp))).1
-    rw [hst, not_or] at hA'
-    simp only [Finset.mem_product, diffSet, Finset.mem_filter, Finset.mem_powerset,
-      Finset.subset_univ, true_and]
-    exact hA'
-  · intro p hp
-    rcases Finset.mem_product.mp hp with ⟨h1, h2⟩
-    have h1' := (Finset.mem_filter.mp h1).2
-    have h2' := (Finset.mem_filter.mp h2).2
-    have hst := (parallel_reach_and_intComp G₁ G₂ p.1 p.2).1
-    simp only [diffSet, Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-    rw [hst, not_or]
-    exact ⟨h1', h2'⟩
-  · intro A _
-    ext (i | j) <;> simp
-  · intro p _
-    ext i <;> simp
-  · intro A _
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    conv_lhs => rw [hsplit]
-    rw [(parallel_reach_and_intComp G₁ G₂ _ _).2, Finset.card_disjSum, pow_add, pow_add]
-    ring
-
-lemma parallel_zSame_add_zDiff (G₁ G₂ : TwoTerm) (q v : ℝ) :
-    (parallel G₁ G₂).zSame q v + (parallel G₁ G₂).zDiff q v =
-      (G₁.zSame q v + G₁.zDiff q v) * (G₂.zSame q v + G₂.zDiff q v) := by
-  have hsum : ∀ G : TwoTerm, G.zSame q v + G.zDiff q v =
-      ∑ A ∈ (Finset.univ : Finset G.E).powerset, q ^ G.intComp A * v ^ A.card := by
-    intro G
-    simpa only [zSame, zDiff, sameSet, diffSet] using
-      Finset.sum_filter_add_sum_filter_not (Finset.univ : Finset G.E).powerset
-        (fun A => (graphOf G.a G.b A).Reachable G.s G.t)
-        (f := fun A => q ^ G.intComp A * v ^ A.card)
-  rw [hsum, hsum, hsum, Finset.sum_mul_sum, ← Finset.sum_product']
-  refine Finset.sum_nbij' (fun A => (A.preimage Sum.inl (by simp), A.preimage Sum.inr (by simp)))
-    (fun p => p.1.disjSum p.2) ?_ ?_ ?_ ?_ ?_
-  · intro A _; simp
-  · intro p _; simp
-  · intro A _; ext (i | j) <;> simp
-  · intro p _; ext i <;> simp
-  · intro A _
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    conv_lhs => rw [hsplit]
-    rw [(parallel_reach_and_intComp G₁ G₂ _ _).2, Finset.card_disjSum, pow_add, pow_add]
-    ring
-
-lemma parallel_zSame (G₁ G₂ : TwoTerm) (q v : ℝ) :
-    (parallel G₁ G₂).zSame q v =
-      G₁.zSame q v * G₂.zSame q v + G₁.zSame q v * G₂.zDiff q v + G₁.zDiff q v * G₂.zSame q v := by
-  have h1 := parallel_zSame_add_zDiff G₁ G₂ q v
-  have h2 := parallel_zDiff G₁ G₂ q v
-  linarith
-
-/-! ### Series composition -/
-
-abbrev serV (G₁ G₂ : TwoTerm) : Type :=
-  Option ({x : G₁.V // x ≠ G₁.t} ⊕ {y : G₂.V // y ≠ G₂.s})
-
-def serInL (G₁ G₂ : TwoTerm) (x : G₁.V) : serV G₁ G₂ :=
-  if h : x = G₁.t then none else some (Sum.inl ⟨x, h⟩)
-
-def serInR (G₁ G₂ : TwoTerm) (y : G₂.V) : serV G₁ G₂ :=
-  if h : y = G₂.s then none else some (Sum.inr ⟨y, h⟩)
-
-abbrev series (G₁ G₂ : TwoTerm) : TwoTerm where
-  V := serV G₁ G₂
-  E := G₁.E ⊕ G₂.E
-  a := Sum.elim (serInL G₁ G₂ ∘ G₁.a) (serInR G₁ G₂ ∘ G₂.a)
-  b := Sum.elim (serInL G₁ G₂ ∘ G₁.b) (serInR G₁ G₂ ∘ G₂.b)
-  s := some (Sum.inl ⟨G₁.s, G₁.hst⟩)
-  t := some (Sum.inr ⟨G₂.t, G₂.hst.symm⟩)
-  hst := by intro h; cases h
-
-lemma serInL_inj (G₁ G₂ : TwoTerm) : Function.Injective (serInL G₁ G₂) := by
-  intro x₁ x₂ h
-  by_cases h1 : x₁ = G₁.t <;> by_cases h2 : x₂ = G₁.t <;> simp_all [serInL]
-
-lemma serInR_inj (G₁ G₂ : TwoTerm) : Function.Injective (serInR G₁ G₂) := by
-  intro y₁ y₂ h
-  by_cases h1 : y₁ = G₂.s <;> by_cases h2 : y₂ = G₂.s <;> simp_all [serInR]
-
-lemma serInL_eq_serInR (G₁ G₂ : TwoTerm) (x : G₁.V) (y : G₂.V)
-    (h : serInL G₁ G₂ x = serInR G₁ G₂ y) : x = G₁.t ∧ y = G₂.s := by
-  by_cases h1 : x = G₁.t <;> by_cases h2 : y = G₂.s <;> simp_all [serInL, serInR]
-
-lemma series_loopless {G₁ G₂ : TwoTerm} (h1 : G₁.Loopless) (h2 : G₂.Loopless) :
-    (series G₁ G₂).Loopless := by
-  rintro (i | j)
-  · intro h; exact h1 i (serInL_inj G₁ G₂ h)
-  · intro h; exact h2 j (serInR_inj G₁ G₂ h)
-
-lemma series_noDirectEdge (G₁ G₂ : TwoTerm) : (series G₁ G₂).NoDirectEdge := by
-  rintro (i | j) (⟨ha, hb⟩ | ⟨ha, hb⟩)
-  · change serInL G₁ G₂ (G₁.b i) = some (Sum.inr _) at hb
-    unfold serInL at hb; split_ifs at hb; cases hb
-  · change serInL G₁ G₂ (G₁.a i) = some (Sum.inr _) at ha
-    unfold serInL at ha; split_ifs at ha; cases ha
-  · change serInR G₁ G₂ (G₂.a j) = some (Sum.inl _) at ha
-    unfold serInR at ha; split_ifs at ha; cases ha
-  · change serInR G₁ G₂ (G₂.b j) = some (Sum.inl _) at hb
-    unfold serInR at hb; split_ifs at hb; cases hb
-
-lemma series_reach_and_intComp (G₁ G₂ : TwoTerm) (A₁ : Finset G₁.E) (A₂ : Finset G₂.E) :
-    let S := series G₁ G₂
-    let A := A₁.disjSum A₂
-    ((graphOf S.a S.b A).Reachable S.s S.t ↔
-      (graphOf G₁.a G₁.b A₁).Reachable G₁.s G₁.t ∧ (graphOf G₂.a G₂.b A₂).Reachable G₂.s G₂.t) ∧
-    (S.intComp A =
-      G₁.intComp A₁ + G₂.intComp A₂ +
-        if ¬ (graphOf G₁.a G₁.b A₁).Reachable G₁.s G₁.t ∧
-           ¬ (graphOf G₂.a G₂.b A₂).Reachable G₂.s G₂.t then 1 else 0) := by
-  classical
-  intro S A
-  let g1 := graphOf G₁.a G₁.b A₁
-  let g2 := graphOf G₂.a G₂.b A₂
-  let gS := graphOf S.a S.b A
-  have hLs : serInL G₁ G₂ G₁.s = S.s := by simp [serInL, G₁.hst, S]
-  have hLt : serInL G₁ G₂ G₁.t = none := by simp [serInL]
-  have hRs : serInR G₁ G₂ G₂.s = none := by simp [serInR]
-  have hRt : serInR G₁ G₂ G₂.t = S.t := by simp [serInR, G₂.hst.symm, S]
-  have hL_adj : ∀ u w, g1.Adj u w → gS.Adj (serInL G₁ G₂ u) (serInL G₁ G₂ w) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj ⊢
-    rcases hadj with ⟨hne, i, hi, hpair⟩
-    refine ⟨fun h => hne (serInL_inj G₁ G₂ h), Sum.inl i, Finset.inl_mem_disjSum.mpr hi, ?_⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-    · exact Or.inr ⟨rfl, rfl⟩
-  have hR_adj : ∀ u w, g2.Adj u w → gS.Adj (serInR G₁ G₂ u) (serInR G₁ G₂ w) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj ⊢
-    rcases hadj with ⟨hne, j, hj, hpair⟩
-    refine ⟨fun h => hne (serInR_inj G₁ G₂ h), Sum.inr j, Finset.inr_mem_disjSum.mpr hj, ?_⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-    · exact Or.inr ⟨rfl, rfl⟩
-  have hL_reach : ∀ u w, g1.Reachable u w → gS.Reachable (serInL G₁ G₂ u) (serInL G₁ G₂ w) := by
-    intro u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hL_adj _ _ hadj).reachable.trans ih
-  have hR_reach : ∀ u w, g2.Reachable u w → gS.Reachable (serInR G₁ G₂ u) (serInR G₁ G₂ w) := by
-    intro u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hR_adj _ _ hadj).reachable.trans ih
-  have hstep_cls : ∀ u w : S.V, gS.Adj u w →
-      (∃ x₁ x₂, u = serInL G₁ G₂ x₁ ∧ w = serInL G₁ G₂ x₂ ∧ g1.Adj x₁ x₂) ∨
-      (∃ y₁ y₂, u = serInR G₁ G₂ y₁ ∧ w = serInR G₁ G₂ y₂ ∧ g2.Adj y₁ y₂) := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj
-    rcases hadj with ⟨hne, e, he, hpair⟩
-    rcases e with i | j
-    · have hi : i ∈ A₁ := Finset.inl_mem_disjSum.mp he
-      rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inl ⟨G₁.a i, G₁.b i, rfl, rfl, (graphOf_adj G₁.a G₁.b A₁ _ _).mpr
-          ⟨fun h => hne (congrArg (serInL G₁ G₂) h), i, hi, Or.inl ⟨rfl, rfl⟩⟩⟩
-      · exact Or.inl ⟨G₁.b i, G₁.a i, rfl, rfl, (graphOf_adj G₁.a G₁.b A₁ _ _).mpr
-          ⟨fun h => hne (congrArg (serInL G₁ G₂) h), i, hi, Or.inr ⟨rfl, rfl⟩⟩⟩
-    · have hj : j ∈ A₂ := Finset.inr_mem_disjSum.mp he
-      rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inr ⟨G₂.a j, G₂.b j, rfl, rfl, (graphOf_adj G₂.a G₂.b A₂ _ _).mpr
-          ⟨fun h => hne (congrArg (serInR G₁ G₂) h), j, hj, Or.inl ⟨rfl, rfl⟩⟩⟩
-      · exact Or.inr ⟨G₂.b j, G₂.a j, rfl, rfl, (graphOf_adj G₂.a G₂.b A₂ _ _).mpr
-          ⟨fun h => hne (congrArg (serInR G₁ G₂) h), j, hj, Or.inr ⟨rfl, rfl⟩⟩⟩
-  -- Key characterization of gS.Reachable u w:
-  have hL_not_mid : ∀ x₀ : G₁.V, ¬ g1.Reachable x₀ G₁.t →
-      ∀ v, gS.Reachable (serInL G₁ G₂ x₀) v → ∃ x, v = serInL G₁ G₂ x ∧ g1.Reachable x₀ x := by
-    intro x₀ hnt v ⟨p⟩
-    let T : Set S.V := {w | ∃ x, w = serInL G₁ G₂ x ∧ g1.Reachable x₀ x}
-    have hclosed : ∀ u w, u ∈ T → gS.Adj u w → w ∈ T := by
-      intro u w ⟨x, hu, hrx⟩ hadj
-      rcases hstep_cls u w hadj with ⟨x₁, x₂, hx, hw, h1⟩ | ⟨y₁, y₂, hy, _, _⟩
-      · cases serInL_inj G₁ G₂ (hu.symm.trans hx)
-        exact ⟨x₂, hw, hrx.trans h1.reachable⟩
-      · exfalso
-        exact hnt ((serInL_eq_serInR G₁ G₂ x y₁ (hu.symm.trans hy)).1 ▸ hrx)
-    have hwalk : ∀ {u w}, gS.Walk u w → u ∈ T → w ∈ T := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p ⟨x₀, rfl, SimpleGraph.Reachable.refl _⟩
-  have hR_not_mid : ∀ y₀ : G₂.V, ¬ g2.Reachable y₀ G₂.s →
-      ∀ v, gS.Reachable (serInR G₁ G₂ y₀) v → ∃ y, v = serInR G₁ G₂ y ∧ g2.Reachable y₀ y := by
-    intro y₀ hns v ⟨p⟩
-    let T : Set S.V := {w | ∃ y, w = serInR G₁ G₂ y ∧ g2.Reachable y₀ y}
-    have hclosed : ∀ u w, u ∈ T → gS.Adj u w → w ∈ T := by
-      intro u w ⟨y, hu, hry⟩ hadj
-      rcases hstep_cls u w hadj with ⟨x₁, x₂, hx, _, _⟩ | ⟨y₁, y₂, hy, hw, h2⟩
-      · exfalso
-        exact hns ((serInL_eq_serInR G₁ G₂ x₁ y (hx.symm.trans hu)).2 ▸ hry)
-      · cases serInR_inj G₁ G₂ (hu.symm.trans hy)
-        exact ⟨y₂, hw, hry.trans h2.reachable⟩
-    have hwalk : ∀ {u w}, gS.Walk u w → u ∈ T → w ∈ T := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p ⟨y₀, rfl, SimpleGraph.Reachable.refl _⟩
-  have hst_iff : gS.Reachable S.s S.t ↔ g1.Reachable G₁.s G₁.t ∧ g2.Reachable G₂.s G₂.t := by
-    constructor
-    · intro hr
-      have h1 : g1.Reachable G₁.s G₁.t := by
-        by_contra hnt
-        rcases hL_not_mid G₁.s hnt S.t (hLs.symm ▸ hr) with ⟨x, hx, _⟩
-        unfold serInL at hx; split_ifs at hx; cases hx
-      have h2 : g2.Reachable G₂.s G₂.t := by
-        by_contra hns
-        rcases hR_not_mid G₂.t (fun h => hns h.symm) S.s (hRt.symm ▸ hr.symm) with ⟨y, hy, _⟩
-        unfold serInR at hy; split_ifs at hy; cases hy
-      exact ⟨h1, h2⟩
-    · rintro ⟨h1, h2⟩
-      have hr1 : gS.Reachable S.s none := by
-        rw [← hLs, ← hLt]; exact hL_reach _ _ h1
-      have hr2 : gS.Reachable none S.t := by
-        rw [← hRs, ← hRt]; exact hR_reach _ _ h2
-      exact hr1.trans hr2
-  -- Now count comp gS = comp g1 + comp g2 - 1 via bijection with Option ({c1 ≠ mk t} ⊕ {c2 ≠ mk s})
-  have hcomp_sum : comp S.a S.b A + 1 = comp G₁.a G₁.b A₁ + comp G₂.a G₂.b A₂ := by
-    let ψ : Option ({c : g1.ConnectedComponent // c ≠ g1.connectedComponentMk G₁.t} ⊕
-                    {c : g2.ConnectedComponent // c ≠ g2.connectedComponentMk G₂.s}) →
-            gS.ConnectedComponent := fun o =>
-      match o with
-      | none => gS.connectedComponentMk none
-      | some (Sum.inl ⟨c, _⟩) =>
-        Quot.lift (fun x => gS.connectedComponentMk (serInL G₁ G₂ x))
-          (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hL_reach _ _ hr)) c
-      | some (Sum.inr ⟨c, _⟩) =>
-        Quot.lift (fun y => gS.connectedComponentMk (serInR G₁ G₂ y))
-          (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hR_reach _ _ hr)) c
-    have hbij : Function.Bijective ψ := by
-      constructor
-      · intro o₁ o₂ h
-        rcases o₁ with _ | (⟨c₁, hc₁⟩ | ⟨c₁, hc₁⟩) <;> rcases o₂ with _ | (⟨c₂, hc₂⟩ | ⟨c₂, hc₂⟩)
-        · rfl
-        · exfalso
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ x =>
-            have hnt : ¬ g1.Reachable x G₁.t := fun hr => hc₂ (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hL_not_mid x hnt none (SimpleGraph.ConnectedComponent.exact h).symm with ⟨z, hz, hrz⟩
-            have hzt : z = G₁.t := by
-              unfold serInL at hz; split_ifs at hz with a; exact a
-            exact hnt (hzt ▸ hrz)
-        · exfalso
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ y =>
-            have hns : ¬ g2.Reachable y G₂.s := fun hr => hc₂ (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hR_not_mid y hns none (SimpleGraph.ConnectedComponent.exact h).symm with ⟨z, hz, hrz⟩
-            have hzs : z = G₂.s := by
-              unfold serInR at hz; split_ifs at hz with a; exact a
-            exact hns (hzs ▸ hrz)
-        · exfalso
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ x =>
-            have hnt : ¬ g1.Reachable x G₁.t := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hL_not_mid x hnt none (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-            have hzt : z = G₁.t := by
-              unfold serInL at hz; split_ifs at hz with a; exact a
-            exact hnt (hzt ▸ hrz)
-        · congr 2; apply Subtype.ext
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₁ =>
-            induction c₂ using SimpleGraph.ConnectedComponent.ind with
-            | _ x₂ =>
-              have hnt : ¬ g1.Reachable x₁ G₁.t := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-              rcases hL_not_mid x₁ hnt (serInL G₁ G₂ x₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-              cases serInL_inj G₁ G₂ hz
-              exact SimpleGraph.ConnectedComponent.sound hrz
-        · exfalso
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₁ =>
-            induction c₂ using SimpleGraph.ConnectedComponent.ind with
-            | _ y₂ =>
-              have hnt : ¬ g1.Reachable x₁ G₁.t := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-              rcases hL_not_mid x₁ hnt (serInR G₁ G₂ y₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-              exact hnt ((serInL_eq_serInR G₁ G₂ z y₂ hz.symm).1 ▸ hrz)
-        · exfalso
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ y =>
-            have hns : ¬ g2.Reachable y G₂.s := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hR_not_mid y hns none (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-            have hzs : z = G₂.s := by
-              unfold serInR at hz; split_ifs at hz with a; exact a
-            exact hns (hzs ▸ hrz)
-        · exfalso
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ y₁ =>
-            induction c₂ using SimpleGraph.ConnectedComponent.ind with
-            | _ x₂ =>
-              have hns : ¬ g2.Reachable y₁ G₂.s := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-              rcases hR_not_mid y₁ hns (serInL G₁ G₂ x₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-              exact hns ((serInL_eq_serInR G₁ G₂ x₂ z hz).2 ▸ hrz)
-        · congr 2; apply Subtype.ext
-          induction c₁ using SimpleGraph.ConnectedComponent.ind with
-          | _ y₁ =>
-            induction c₂ using SimpleGraph.ConnectedComponent.ind with
-            | _ y₂ =>
-              have hns : ¬ g2.Reachable y₁ G₂.s := fun hr => hc₁ (SimpleGraph.ConnectedComponent.sound hr)
-              rcases hR_not_mid y₁ hns (serInR G₁ G₂ y₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-              cases serInR_inj G₁ G₂ hz
-              exact SimpleGraph.ConnectedComponent.sound hrz
-      · intro c
-        induction c using SimpleGraph.ConnectedComponent.ind with
-        | _ v =>
-          rcases v with _ | (⟨x, hx⟩ | ⟨y, hy⟩)
-          · exact ⟨none, rfl⟩
-          · have hv : some (Sum.inl ⟨x, hx⟩) = serInL G₁ G₂ x := by simp [serInL, hx]
-            by_cases hxt : g1.connectedComponentMk x = g1.connectedComponentMk G₁.t
-            · refine ⟨none, ?_⟩
-              change gS.connectedComponentMk none = gS.connectedComponentMk (some (Sum.inl ⟨x, hx⟩))
-              rw [hv, ← hLt]
-              exact SimpleGraph.ConnectedComponent.sound
-                (hL_reach _ _ (SimpleGraph.ConnectedComponent.exact hxt).symm)
-            · refine ⟨some (Sum.inl ⟨g1.connectedComponentMk x, hxt⟩), ?_⟩
-              exact congrArg gS.connectedComponentMk hv.symm
-          · have hv : some (Sum.inr ⟨y, hy⟩) = serInR G₁ G₂ y := by simp [serInR, hy]
-            by_cases hys : g2.connectedComponentMk y = g2.connectedComponentMk G₂.s
-            · refine ⟨none, ?_⟩
-              change gS.connectedComponentMk none = gS.connectedComponentMk (some (Sum.inr ⟨y, hy⟩))
-              rw [hv, ← hRs]
-              exact SimpleGraph.ConnectedComponent.sound
-                (hR_reach _ _ (SimpleGraph.ConnectedComponent.exact hys).symm)
-            · refine ⟨some (Sum.inr ⟨g2.connectedComponentMk y, hys⟩), ?_⟩
-              exact congrArg gS.connectedComponentMk hv.symm
-    have hcard := Nat.card_congr (Equiv.ofBijective ψ hbij)
-    have h1 := card_sub_ne (g1.connectedComponentMk G₁.t)
-    have h2 := card_sub_ne (g2.connectedComponentMk G₂.s)
-    have hcS : comp S.a S.b A = Fintype.card gS.ConnectedComponent := by rw [comp, Nat.card_eq_fintype_card]
-    have hc1 : comp G₁.a G₁.b A₁ = Fintype.card g1.ConnectedComponent := by rw [comp, Nat.card_eq_fintype_card]
-    have hc2 : comp G₂.a G₂.b A₂ = Fintype.card g2.ConnectedComponent := by rw [comp, Nat.card_eq_fintype_card]
-    have hcard' : Fintype.card gS.ConnectedComponent =
-        Fintype.card {c : g1.ConnectedComponent // c ≠ g1.connectedComponentMk G₁.t} +
-        Fintype.card {c : g2.ConnectedComponent // c ≠ g2.connectedComponentMk G₂.s} + 1 := by
-      rw [← Nat.card_eq_fintype_card, ← hcard, Nat.card_eq_fintype_card, Fintype.card_option,
-        Fintype.card_sum]
+lemma TTG.par_A_B (F1 F2 : TTG) (q v : ℝ) :
+    (F1.par F2).A q v = F1.A q v * F2.A q v + F1.A q v * F2.B q v + F1.B q v * F2.A q v ∧
+    (F1.par F2).B q v = F1.B q v * F2.B q v := by
+  have h := substFam_A_B TTG.dipole2 (fun b : TTG.dipole2.E => Bool.rec F2 F1 b) q v
+  have hpow : (Finset.univ : Finset TTG.dipole2.E).powerset =
+      {∅, {true}, {false}, {true, false}} := by decide
+  have hc_empty : ¬ TTG.dipole2.conn (∅ : Finset TTG.dipole2.E) := by
+    intro hr
+    have he : edgeGraph TTG.dipole2.a TTG.dipole2.b (∅ : Finset TTG.dipole2.E) = ⊥ := by
+      ext u w; simp [edgeGraph]
+    change (edgeGraph TTG.dipole2.a TTG.dipole2.b (∅ : Finset TTG.dipole2.E)).Reachable _ _ at hr
+    rw [he] at hr
+    exact absurd (SimpleGraph.reachable_bot.mp hr) TTG.dipole2.hxy
+  have hc_ne : ∀ S : Finset TTG.dipole2.E, S.Nonempty → TTG.dipole2.conn S := by
+    rintro S ⟨b, hb⟩
+    apply SimpleGraph.Adj.reachable
+    simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+    exact ⟨⟨b, hb, trivial⟩, by decide⟩
+  have hcomp_empty : gComp TTG.dipole2.a TTG.dipole2.b (∅ : Finset TTG.dipole2.E) = 2 := by
+    rw [gComp_empty]; rfl
+  have hcomp_ne : ∀ S : Finset TTG.dipole2.E, S.Nonempty →
+      gComp TTG.dipole2.a TTG.dipole2.b S = 1 := by
+    intro S hS
+    have hle1 : gComp TTG.dipole2.a TTG.dipole2.b S ≤ 1 := by
+      rcases hS with ⟨b, hb⟩
+      have hsub : ({b} : Finset TTG.dipole2.E) ⊆ S := Finset.singleton_subset_iff.mpr hb
+      have h1 : gComp TTG.dipole2.a TTG.dipole2.b ({b} : Finset TTG.dipole2.E) = 1 := by
+        have hi := gComp_insert_eq TTG.dipole2.a TTG.dipole2.b (∅ : Finset TTG.dipole2.E) b
+        have hins : insert b (∅ : Finset TTG.dipole2.E) = {b} := by
+          ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton]
+        rw [hins] at hi
+        rw [hi, if_neg (by simpa [TTG.dipole2, TTG.conn] using hc_empty), hcomp_empty]
+      exact (gComp_anti TTG.dipole2.a TTG.dipole2.b hsub).trans_eq h1
+    have hge1 := TTG.dipole2.gComp_ge_one S
     omega
-  refine ⟨hst_iff, ?_⟩
-  by_cases h1 : g1.Reachable G₁.s G₁.t <;> by_cases h2 : g2.Reachable G₂.s G₂.t
-  · have hS : gS.Reachable S.s S.t := hst_iff.mpr ⟨h1, h2⟩
-    have c1 := comp_eq_intComp_add_one G₁ A₁ h1
-    have c2 := comp_eq_intComp_add_one G₂ A₂ h2
-    have cS := comp_eq_intComp_add_one S A hS
-    split_ifs with h
-    · exfalso; exact h.1 h1
-    · omega
-  · have hS : ¬ gS.Reachable S.s S.t := fun h => h2 (hst_iff.mp h).2
-    have c1 := comp_eq_intComp_add_one G₁ A₁ h1
-    have c2 := comp_eq_intComp_add_two G₂ A₂ h2
-    have cS := comp_eq_intComp_add_two S A hS
-    split_ifs with h
-    · exfalso; exact h.1 h1
-    · omega
-  · have hS : ¬ gS.Reachable S.s S.t := fun h => h1 (hst_iff.mp h).1
-    have c1 := comp_eq_intComp_add_two G₁ A₁ h1
-    have c2 := comp_eq_intComp_add_one G₂ A₂ h2
-    have cS := comp_eq_intComp_add_two S A hS
-    split_ifs with h
-    · exfalso; exact h.2 h2
-    · omega
-  · have hS : ¬ gS.Reachable S.s S.t := fun h => h1 (hst_iff.mp h).1
-    have c1 := comp_eq_intComp_add_two G₁ A₁ h1
-    have c2 := comp_eq_intComp_add_two G₂ A₂ h2
-    have cS := comp_eq_intComp_add_two S A hS
-    split_ifs with h
-    · omega
-    · exfalso; exact h ⟨h1, h2⟩
+  have ht : TTG.dipole2.conn ({(true : TTG.dipole2.E)} : Finset TTG.dipole2.E) :=
+    hc_ne _ ⟨(true : TTG.dipole2.E), Finset.mem_singleton_self _⟩
+  have hf : TTG.dipole2.conn ({(false : TTG.dipole2.E)} : Finset TTG.dipole2.E) :=
+    hc_ne _ ⟨(false : TTG.dipole2.E), Finset.mem_singleton_self _⟩
+  have htf : TTG.dipole2.conn ({(true : TTG.dipole2.E), false} : Finset TTG.dipole2.E) :=
+    hc_ne _ ⟨(true : TTG.dipole2.E), Finset.mem_insert_self _ _⟩
+  have hs1 : (Finset.univ : Finset TTG.dipole2.E) \ ∅ = {true, false} := by decide
+  have hs2 : (Finset.univ : Finset TTG.dipole2.E) \ {true} = {false} := by decide
+  have hs3 : (Finset.univ : Finset TTG.dipole2.E) \ {false} = {true} := by decide
+  have hs4 : (Finset.univ : Finset TTG.dipole2.E) \ {true, false} = ∅ := by decide
+  have hp : ∀ f : TTG.dipole2.E → ℝ,
+      (∏ i ∈ ({(true : TTG.dipole2.E), false} : Finset TTG.dipole2.E), f i) = f true * f false :=
+    fun f => Finset.prod_pair (by decide : (true : TTG.dipole2.E) ≠ false)
+  have hpt : ∀ f : TTG.dipole2.E → ℝ,
+      (∏ i ∈ ({(true : TTG.dipole2.E)} : Finset TTG.dipole2.E), f i) = f true :=
+    fun f => Finset.prod_singleton f true
+  have hpf : ∀ f : TTG.dipole2.E → ℝ,
+      (∏ i ∈ ({(false : TTG.dipole2.E)} : Finset TTG.dipole2.E), f i) = f false :=
+    fun f => Finset.prod_singleton f false
+  constructor
+  · change (TTG.dipole2.substFam (fun b : TTG.dipole2.E => Bool.rec F2 F1 b)).A q v = _
+    rw [h.1, hpow]
+    simp only [Finset.filter_insert, Finset.filter_singleton, if_neg hc_empty, if_pos ht,
+      if_pos hf, if_pos htf]
+    rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide), Finset.sum_singleton]
+    rw [hcomp_ne {(true : TTG.dipole2.E)} ⟨(true : TTG.dipole2.E), Finset.mem_singleton_self _⟩,
+      hcomp_ne {(false : TTG.dipole2.E)} ⟨(false : TTG.dipole2.E), Finset.mem_singleton_self _⟩,
+      hcomp_ne {(true : TTG.dipole2.E), false} ⟨(true : TTG.dipole2.E), Finset.mem_insert_self _ _⟩,
+      hs2, hs3, hs4]
+    simp only [Nat.sub_self, pow_zero, one_mul, Finset.prod_empty, mul_one, hp, hpt, hpf]
+    ring
+  · change (TTG.dipole2.substFam (fun b : TTG.dipole2.E => Bool.rec F2 F1 b)).B q v = _
+    rw [h.2, hpow]
+    simp only [Finset.filter_insert, Finset.filter_singleton, if_pos hc_empty,
+      if_neg (not_not.mpr ht), if_neg (not_not.mpr hf), if_neg (not_not.mpr htf),
+      show insert (∅ : Finset TTG.dipole2.E) (∅ : Finset (Finset TTG.dipole2.E)) = {∅} by
+        ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton],
+      Finset.sum_singleton, hcomp_empty, hs1]
+    simp only [Nat.sub_self, pow_zero, one_mul, Finset.prod_empty, hp]
 
-lemma series_zSame (G₁ G₂ : TwoTerm) (q v : ℝ) :
-    (series G₁ G₂).zSame q v = G₁.zSame q v * G₂.zSame q v := by
-  unfold zSame
-  rw [Finset.sum_mul_sum, ← Finset.sum_product']
-  refine Finset.sum_nbij' (fun A => (A.preimage Sum.inl (by simp), A.preimage Sum.inr (by simp)))
-    (fun p => p.1.disjSum p.2) ?_ ?_ ?_ ?_ ?_
-  · intro A hA
-    have hA' : (graphOf (series G₁ G₂).a (series G₁ G₂).b A).Reachable
-        (series G₁ G₂).s (series G₁ G₂).t := by
-      simpa [sameSet] using hA
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    rw [hsplit] at hA'
-    have hst := (series_reach_and_intComp G₁ G₂
-      (A.preimage Sum.inl (by simp)) (A.preimage Sum.inr (by simp))).1
-    rw [hst] at hA'
-    simp only [Finset.mem_product, sameSet, Finset.mem_filter, Finset.mem_powerset,
-      Finset.subset_univ, true_and]
-    exact hA'
-  · intro p hp
-    rcases Finset.mem_product.mp hp with ⟨h1, h2⟩
-    have h1' := (Finset.mem_filter.mp h1).2
-    have h2' := (Finset.mem_filter.mp h2).2
-    have hst := (series_reach_and_intComp G₁ G₂ p.1 p.2).1
-    simp only [sameSet, Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-    rw [hst]
-    exact ⟨h1', h2'⟩
-  · intro A _; ext (i | j) <;> simp
-  · intro p _; ext i <;> simp
-  · intro A hA
-    have hA' := (Finset.mem_filter.mp hA).2
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    rw [hsplit] at hA'
-    have hst := (series_reach_and_intComp G₁ G₂
-      (A.preimage Sum.inl (by simp)) (A.preimage Sum.inr (by simp))).1.mp hA'
-    conv_lhs => rw [hsplit]
-    rw [(series_reach_and_intComp G₁ G₂ _ _).2, Finset.card_disjSum]
-    simp only [hst.1, not_true_eq_false, false_and, ↓reduceIte, add_zero]
-    rw [pow_add, pow_add]
+lemma TTG.par_add (F1 F2 : TTG) (q v : ℝ) :
+    (F1.par F2).A q v + (F1.par F2).B q v = (F1.A q v + F1.B q v) * (F2.A q v + F2.B q v) := by
+  rw [(F1.par_A_B F2 q v).1, (F1.par_A_B F2 q v).2]; ring
+
+lemma TTG.ser_A_B (F1 F2 : TTG) (q v : ℝ) :
+    (F1.ser F2).A q v = F1.A q v * F2.A q v ∧
+    (F1.ser F2).B q v = F1.A q v * F2.B q v + F1.B q v * F2.A q v + q * F1.B q v * F2.B q v := by
+  have h := substFam_A_B TTG.path2 (fun b : TTG.path2.E => Bool.rec F2 F1 b) q v
+  have hpow : (Finset.univ : Finset TTG.path2.E).powerset =
+      {∅, {true}, {false}, {true, false}} := by decide
+  have hc_empty : ¬ TTG.path2.conn (∅ : Finset TTG.path2.E) := by
+    intro hr
+    have he : edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) = ⊥ := by
+      ext u w; simp [edgeGraph]
+    change (edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E)).Reachable _ _ at hr
+    rw [he] at hr
+    exact absurd (SimpleGraph.reachable_bot.mp hr) TTG.path2.hxy
+  have hc_t : ¬ TTG.path2.conn ({(true : TTG.path2.E)} : Finset TTG.path2.E) := by
+    intro hr
+    have he : ∀ u w : Fin 3,
+        (edgeGraph TTG.path2.a TTG.path2.b ({(true : TTG.path2.E)} : Finset TTG.path2.E)).Adj u w →
+          u ≠ 1 ∧ w ≠ 1 := by
+      intro u w hadj
+      rcases hadj.1 with ⟨b, hb, heq⟩
+      have hb' : b = (true : TTG.path2.E) := Finset.mem_singleton.mp hb
+      subst hb'
+      rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+    obtain ⟨w⟩ := hr
+    have : ∀ {u z : Fin 3},
+        (edgeGraph TTG.path2.a TTG.path2.b ({(true : TTG.path2.E)} : Finset TTG.path2.E)).Walk u z →
+          z = 1 → u = 1 := by
+      intro u z w0 hz
+      induction w0 with
+      | nil => exact hz
+      | @cons p1 p2 p3 h12 _ ih => exact absurd (ih hz) (he p1 p2 h12).2
+    exact absurd (this w rfl) (by decide)
+  have hc_f : ¬ TTG.path2.conn ({(false : TTG.path2.E)} : Finset TTG.path2.E) := by
+    intro hr
+    have he : ∀ u w : Fin 3,
+        (edgeGraph TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E)).Adj u w →
+          u ≠ 0 ∧ w ≠ 0 := by
+      intro u w hadj
+      rcases hadj.1 with ⟨b, hb, heq⟩
+      have hb' : b = (false : TTG.path2.E) := Finset.mem_singleton.mp hb
+      subst hb'
+      rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+    obtain ⟨w⟩ := hr
+    have : ∀ {u z : Fin 3},
+        (edgeGraph TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E)).Walk u z →
+          u = 0 → z = 0 := by
+      intro u z w0 hu
+      induction w0 with
+      | nil => exact hu
+      | @cons p1 p2 p3 h12 _ _ => exact absurd hu (he p1 p2 h12).1
+    exact absurd (this w rfl) (by decide)
+  have hc_tf : TTG.path2.conn ({(true : TTG.path2.E), false} : Finset TTG.path2.E) := by
+    have h02 : (edgeGraph TTG.path2.a TTG.path2.b ({(true : TTG.path2.E), false} : Finset TTG.path2.E)).Adj 0 2 := by
+      simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+      exact ⟨⟨(true : TTG.path2.E), by decide, rfl⟩, by decide⟩
+    have h21 : (edgeGraph TTG.path2.a TTG.path2.b ({(true : TTG.path2.E), false} : Finset TTG.path2.E)).Adj 2 1 := by
+      simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+      exact ⟨⟨(false : TTG.path2.E), by decide, rfl⟩, by decide⟩
+    exact h02.reachable.trans h21.reachable
+  have hcomp0 : gComp TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) = 3 := by
+    rw [gComp_empty]; rfl
+  have hcomp_t : gComp TTG.path2.a TTG.path2.b ({(true : TTG.path2.E)} : Finset TTG.path2.E) = 2 := by
+    have hi := gComp_insert_eq TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) (true : TTG.path2.E)
+    have hins : insert (true : TTG.path2.E) (∅ : Finset TTG.path2.E) = {true} := by
+      ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton]
+    rw [hins] at hi
+    have h02 : ¬ (edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E)).Reachable 0 2 := by
+      intro hr
+      have he : edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) = ⊥ := by
+        ext u w; simp [edgeGraph]
+      rw [he] at hr; exact absurd (SimpleGraph.reachable_bot.mp hr) (by decide)
+    rw [hi, if_neg (by exact h02), hcomp0]
+  have hcomp_f : gComp TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E) = 2 := by
+    have hi := gComp_insert_eq TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) (false : TTG.path2.E)
+    have hins : insert (false : TTG.path2.E) (∅ : Finset TTG.path2.E) = {false} := by
+      ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton]
+    rw [hins] at hi
+    have h21 : ¬ (edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E)).Reachable 2 1 := by
+      intro hr
+      have he : edgeGraph TTG.path2.a TTG.path2.b (∅ : Finset TTG.path2.E) = ⊥ := by
+        ext u w; simp [edgeGraph]
+      rw [he] at hr; exact absurd (SimpleGraph.reachable_bot.mp hr) (by decide)
+    rw [hi, if_neg (by exact h21), hcomp0]
+  have hcomp_tf : gComp TTG.path2.a TTG.path2.b ({(true : TTG.path2.E), false} : Finset TTG.path2.E) = 1 := by
+    have hi := gComp_insert_eq TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E)
+      (true : TTG.path2.E)
+    have h02 : ¬ (edgeGraph TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E)).Reachable 0 2 := by
+      intro hr
+      have h21 : (edgeGraph TTG.path2.a TTG.path2.b ({(false : TTG.path2.E)} : Finset TTG.path2.E)).Adj 2 1 := by
+        simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+        exact ⟨⟨(false : TTG.path2.E), Finset.mem_singleton_self _, rfl⟩, by decide⟩
+      exact hc_f (hr.trans h21.reachable)
+    rw [hi, if_neg (by exact h02), hcomp_f]
+  have hs1 : (Finset.univ : Finset TTG.path2.E) \ ∅ = {true, false} := by decide
+  have hs2 : (Finset.univ : Finset TTG.path2.E) \ {true} = {false} := by decide
+  have hs3 : (Finset.univ : Finset TTG.path2.E) \ {false} = {true} := by decide
+  have hs4 : (Finset.univ : Finset TTG.path2.E) \ {true, false} = ∅ := by decide
+  have hp : ∀ f : TTG.path2.E → ℝ,
+      (∏ i ∈ ({(true : TTG.path2.E), false} : Finset TTG.path2.E), f i) = f true * f false :=
+    fun f => Finset.prod_pair (by decide : (true : TTG.path2.E) ≠ false)
+  have hpt : ∀ f : TTG.path2.E → ℝ,
+      (∏ i ∈ ({(true : TTG.path2.E)} : Finset TTG.path2.E), f i) = f true :=
+    fun f => Finset.prod_singleton f true
+  have hpf : ∀ f : TTG.path2.E → ℝ,
+      (∏ i ∈ ({(false : TTG.path2.E)} : Finset TTG.path2.E), f i) = f false :=
+    fun f => Finset.prod_singleton f false
+  constructor
+  · change (TTG.path2.substFam (fun b : TTG.path2.E => Bool.rec F2 F1 b)).A q v = _
+    rw [h.1, hpow]
+    simp only [Finset.filter_insert, Finset.filter_singleton, if_neg hc_empty, if_neg hc_t,
+      if_neg hc_f, if_pos hc_tf, Finset.sum_singleton, hcomp_tf, hs4]
+    simp only [Nat.sub_self, pow_zero, one_mul, Finset.prod_empty, mul_one, hp]
+  · change (TTG.path2.substFam (fun b : TTG.path2.E => Bool.rec F2 F1 b)).B q v = _
+    rw [h.2, hpow]
+    simp only [Finset.filter_insert, Finset.filter_singleton, if_pos hc_empty, if_pos hc_t,
+      if_pos hc_f, if_neg (not_not.mpr hc_tf)]
+    rw [Finset.sum_insert (by decide), Finset.sum_insert (by decide),
+      show insert ({(false : TTG.path2.E)} : Finset TTG.path2.E) (∅ : Finset (Finset TTG.path2.E)) =
+        {{false}} by
+          ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton],
+      Finset.sum_singleton]
+    rw [hcomp0, hcomp_t, hcomp_f, hs1, hs2, hs3]
+    simp only [Nat.sub_self, pow_zero, one_mul, Finset.prod_empty, hp, hpt, hpf]
+    norm_num
     ring
 
-lemma series_zSame_add_q_zDiff (G₁ G₂ : TwoTerm) (q v : ℝ) :
-    (series G₁ G₂).zSame q v + q * (series G₁ G₂).zDiff q v =
-      (G₁.zSame q v + q * G₁.zDiff q v) * (G₂.zSame q v + q * G₂.zDiff q v) := by
-  have hsum : ∀ G : TwoTerm, G.zSame q v + q * G.zDiff q v =
-      ∑ A ∈ (Finset.univ : Finset G.E).powerset,
-        q ^ (G.intComp A + if (graphOf G.a G.b A).Reachable G.s G.t then 0 else 1) * v ^ A.card := by
-    intro G
-    unfold zSame zDiff sameSet diffSet
-    rw [Finset.mul_sum, ← Finset.sum_filter_add_sum_filter_not
-      (Finset.univ : Finset G.E).powerset (fun A => (graphOf G.a G.b A).Reachable G.s G.t)]
-    congr 1
-    · refine Finset.sum_congr rfl ?_
-      intro A hA
-      have hr := (Finset.mem_filter.mp hA).2
-      simp [hr]
-    · refine Finset.sum_congr rfl ?_
-      intro A hA
-      have hnr := (Finset.mem_filter.mp hA).2
-      simp only [hnr, ↓reduceIte, pow_succ]
-      ring
-  rw [hsum, hsum, hsum, Finset.sum_mul_sum, ← Finset.sum_product']
-  refine Finset.sum_nbij' (fun A => (A.preimage Sum.inl (by simp), A.preimage Sum.inr (by simp)))
-    (fun p => p.1.disjSum p.2) ?_ ?_ ?_ ?_ ?_
-  · intro A _; simp
-  · intro p _; simp
-  · intro A _; ext (i | j) <;> simp
-  · intro p _; ext i <;> simp
-  · intro A _
-    have hsplit : A = (A.preimage Sum.inl (by simp)).disjSum (A.preimage Sum.inr (by simp)) := by
-      ext (i | j) <;> simp
-    conv_lhs => rw [hsplit]
-    have hri := series_reach_and_intComp G₁ G₂
-      (A.preimage Sum.inl (by simp)) (A.preimage Sum.inr (by simp))
-    rw [hri.2, Finset.card_disjSum]
-    simp only [hri.1]
-    by_cases h1 : (graphOf G₁.a G₁.b (A.preimage Sum.inl (by simp))).Reachable G₁.s G₁.t <;>
-    by_cases h2 : (graphOf G₂.a G₂.b (A.preimage Sum.inr (by simp))).Reachable G₂.s G₂.t
-    · simp only [h1, h2, and_self, ↓reduceIte, not_true_eq_false, add_zero]
-      rw [pow_add, pow_add]; ring
-    · simp only [h1, h2, and_false, ↓reduceIte, not_true_eq_false, false_and, add_zero]
-      rw [pow_add, pow_add, pow_add]; ring
-    · simp only [h1, h2, false_and, ↓reduceIte, not_true_eq_false, and_false, add_zero]
-      rw [pow_add, pow_add, pow_add]; ring
-    · simp only [h1, h2, and_self, ↓reduceIte, not_false_eq_true]
-      have hexp :
-          G₁.intComp (A.preimage Sum.inl (by simp)) + G₂.intComp (A.preimage Sum.inr (by simp)) + 1 + 1 =
-          (G₁.intComp (A.preimage Sum.inl (by simp)) + 1) + (G₂.intComp (A.preimage Sum.inr (by simp)) + 1) := by
-        omega
-      rw [hexp, pow_add, pow_add]; ring
+lemma TTG.ser_add (F1 F2 : TTG) (q v : ℝ) :
+    (F1.ser F2).A q v + q * (F1.ser F2).B q v =
+      (F1.A q v + q * F1.B q v) * (F2.A q v + q * F2.B q v) := by
+  rw [(F1.ser_A_B F2 q v).1, (F1.ser_A_B F2 q v).2]; ring
 
-/-! ### Parallel and Series Powers -/
+lemma TTG.parPow_A_B (F : TTG) (n : ℕ) (q v : ℝ) :
+    (F.parPow n).B q v = (F.B q v) ^ (n + 1) ∧
+    (F.parPow n).A q v + (F.parPow n).B q v = (F.A q v + F.B q v) ^ (n + 1) := by
+  induction n with
+  | zero => simp [TTG.parPow]
+  | succ k ih =>
+    simp only [TTG.parPow]
+    constructor
+    · rw [(F.parPow k |>.par_A_B F q v).2, ih.1]; ring
+    · rw [(F.parPow k).par_add F q v, ih.2]; ring
 
-def parPow (G : TwoTerm) : ℕ → TwoTerm
+lemma TTG.serPow_A_B (F : TTG) (n : ℕ) (q v : ℝ) :
+    (F.serPow n).A q v = (F.A q v) ^ (n + 1) ∧
+    (F.serPow n).A q v + q * (F.serPow n).B q v = (F.A q v + q * F.B q v) ^ (n + 1) := by
+  induction n with
+  | zero => simp [TTG.serPow]
+  | succ k ih =>
+    simp only [TTG.serPow]
+    constructor
+    · rw [(F.serPow k |>.ser_A_B F q v).1, ih.1]; ring
+    · rw [(F.serPow k).ser_add F q v, ih.2]; ring
+
+lemma TTG.subst_A_B (G H : TTG) (q v : ℝ) (hB : H.B q v ≠ 0) :
+    (G.subst H).A q v = (H.B q v) ^ Fintype.card G.E * G.A q (H.A q v / H.B q v) ∧
+    (G.subst H).B q v = (H.B q v) ^ Fintype.card G.E * G.B q (H.A q v / H.B q v) := by
+  classical
+  have h := substFam_A_B G (fun _ => H) q v
+  have hprod : ∀ S : Finset G.E,
+      (∏ _i ∈ S, H.A q v) * (∏ _i ∈ Finset.univ \ S, H.B q v) =
+        (H.B q v) ^ Fintype.card G.E * (H.A q v / H.B q v) ^ S.card := by
+    intro S
+    rw [Finset.prod_const, Finset.prod_const, Finset.card_sdiff, Finset.inter_univ,
+      Finset.card_univ, div_pow]
+    have hle : S.card ≤ Fintype.card G.E := Finset.card_le_univ S
+    have hpow : (H.B q v) ^ Fintype.card G.E =
+        (H.B q v) ^ (Fintype.card G.E - S.card) * (H.B q v) ^ S.card := by
+      rw [← pow_add, Nat.sub_add_cancel hle]
+    rw [hpow]
+    field_simp [hB]
+  constructor
+  · change (G.substFam (fun _ => H)).A q v = _
+    rw [h.1, show G.A q (H.A q v / H.B q v) =
+      ∑ S ∈ (Finset.univ : Finset G.E).powerset.filter (fun S => G.conn S),
+        q ^ (gComp G.a G.b S - 1) * (H.A q v / H.B q v) ^ S.card from rfl, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro S _
+    rw [mul_assoc, hprod S]; ring
+  · change (G.substFam (fun _ => H)).B q v = _
+    rw [h.2, show G.B q (H.A q v / H.B q v) =
+      ∑ S ∈ (Finset.univ : Finset G.E).powerset.filter (fun S => ¬ G.conn S),
+        q ^ (gComp G.a G.b S - 2) * (H.A q v / H.B q v) ^ S.card from rfl, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro S _
+    rw [mul_assoc, hprod S]; ring
+
+/-! ### Series-Parallel graphs (`SPGraph`) and elementary duality -/
+
+inductive SPGraph : Type
+  | edge : SPGraph
+  | par : SPGraph → SPGraph → SPGraph
+  | ser : SPGraph → SPGraph → SPGraph
+
+def SPGraph.toTTG : SPGraph → TTG
+  | .edge => TTG.edge
+  | .par G1 G2 => G1.toTTG.par G2.toTTG
+  | .ser G1 G2 => G1.toTTG.ser G2.toTTG
+
+def SPGraph.dual : SPGraph → SPGraph
+  | .edge => .edge
+  | .par G1 G2 => .ser G1.dual G2.dual
+  | .ser G1 G2 => .par G1.dual G2.dual
+
+def SPGraph.nv : SPGraph → ℕ
+  | .edge => 2
+  | .par G1 G2 => G1.nv + G2.nv - 2
+  | .ser G1 G2 => G1.nv + G2.nv - 1
+
+def SPGraph.ne : SPGraph → ℕ
+  | .edge => 1
+  | .par G1 G2 => G1.ne + G2.ne
+  | .ser G1 G2 => G1.ne + G2.ne
+
+def SPGraph.parPow (G : SPGraph) : ℕ → SPGraph
   | 0 => G
-  | k + 1 => parallel (parPow G k) G
+  | n + 1 => .par (G.parPow n) G
 
-def serPow (G : TwoTerm) : ℕ → TwoTerm
+def SPGraph.serPow (G : SPGraph) : ℕ → SPGraph
   | 0 => G
-  | k + 1 => series (serPow G k) G
+  | n + 1 => .ser (G.serPow n) G
 
-lemma parPow_loopless {G : TwoTerm} (h : G.Loopless) (k : ℕ) : (parPow G k).Loopless := by
-  induction k with
-  | zero => exact h
-  | succ k ih => exact parallel_loopless ih h
+def SPGraph.subst (G H : SPGraph) : SPGraph :=
+  match G with
+  | .edge => H
+  | .par G1 G2 => .par (G1.subst H) (G2.subst H)
+  | .ser G1 G2 => .ser (G1.subst H) (G2.subst H)
 
-lemma parPow_noDirectEdge {G : TwoTerm} (h : G.NoDirectEdge) (k : ℕ) : (parPow G k).NoDirectEdge := by
-  induction k with
-  | zero => exact h
-  | succ k ih => exact parallel_noDirectEdge ih h
+lemma SPGraph.nv_ge_two (G : SPGraph) : 2 ≤ G.nv := by
+  induction G with
+  | edge => norm_num [SPGraph.nv]
+  | par G1 G2 ih1 ih2 => simp only [SPGraph.nv]; omega
+  | ser G1 G2 ih1 ih2 => simp only [SPGraph.nv]; omega
 
-lemma parPow_zDiff (G : TwoTerm) (k : ℕ) (q v : ℝ) :
-    (parPow G k).zDiff q v = (G.zDiff q v) ^ (k + 1) := by
-  induction k with
-  | zero => simp [parPow]
-  | succ k ih => rw [parPow, parallel_zDiff, ih, ← pow_succ]
+lemma SPGraph.parPow_toTTG (G : SPGraph) (n : ℕ) :
+    (G.parPow n).toTTG = G.toTTG.parPow n := by
+  induction n with
+  | zero => rfl
+  | succ k ih => simp only [SPGraph.parPow, SPGraph.toTTG, TTG.parPow, ih]
 
-lemma parPow_zSame_add_zDiff (G : TwoTerm) (k : ℕ) (q v : ℝ) :
-    (parPow G k).zSame q v + (parPow G k).zDiff q v = (G.zSame q v + G.zDiff q v) ^ (k + 1) := by
-  induction k with
-  | zero => simp [parPow]
-  | succ k ih => rw [parPow, parallel_zSame_add_zDiff, ih, ← pow_succ]
+lemma SPGraph.serPow_toTTG (G : SPGraph) (n : ℕ) :
+    (G.serPow n).toTTG = G.toTTG.serPow n := by
+  induction n with
+  | zero => rfl
+  | succ k ih => simp only [SPGraph.serPow, SPGraph.toTTG, TTG.serPow, ih]
 
-lemma serPow_loopless {G : TwoTerm} (h : G.Loopless) (k : ℕ) : (serPow G k).Loopless := by
-  induction k with
-  | zero => exact h
-  | succ k ih => exact series_loopless ih h
-
-lemma serPow_noDirectEdge (G : TwoTerm) (k : ℕ) : (serPow G (k + 1)).NoDirectEdge :=
-  series_noDirectEdge (serPow G k) G
-
-lemma serPow_zSame (G : TwoTerm) (k : ℕ) (q v : ℝ) :
-    (serPow G k).zSame q v = (G.zSame q v) ^ (k + 1) := by
-  induction k with
-  | zero => simp [serPow]
-  | succ k ih => rw [serPow, series_zSame, ih, ← pow_succ]
-
-lemma serPow_zSame_add_q_zDiff (G : TwoTerm) (k : ℕ) (q v : ℝ) :
-    (serPow G k).zSame q v + q * (serPow G k).zDiff q v =
-      (G.zSame q v + q * G.zDiff q v) ^ (k + 1) := by
-  induction k with
-  | zero => simp [serPow]
-  | succ k ih => rw [serPow, series_zSame_add_q_zDiff, ih, ← pow_succ]
-
-/-! ### Edge replacement G[H] -/
-
-abbrev repV (G H : TwoTerm) : Type :=
-  G.V ⊕ (G.E × {x : H.V // x ≠ H.s ∧ x ≠ H.t})
-
-def repIn (G H : TwoTerm) (e : G.E) (x : H.V) : repV G H :=
-  if h1 : x = H.s then Sum.inl (G.a e)
-  else if h2 : x = H.t then Sum.inl (G.b e)
-  else Sum.inr (e, ⟨x, h1, h2⟩)
-
-abbrev replaceEdges (G H : TwoTerm) : TwoTerm where
-  V := repV G H
-  E := G.E × H.E
-  a := fun p => repIn G H p.1 (H.a p.2)
-  b := fun p => repIn G H p.1 (H.b p.2)
-  s := Sum.inl G.s
-  t := Sum.inl G.t
-  hst := fun h => G.hst (Sum.inl.inj h)
-
-lemma repIn_inj {G H : TwoTerm} (hG : G.Loopless) (e : G.E) :
-    Function.Injective (repIn G H e) := by
-  intro x₁ x₂ h
-  by_cases h1 : x₁ = H.s <;> by_cases h2 : x₁ = H.t <;>
-  by_cases h3 : x₂ = H.s <;> by_cases h4 : x₂ = H.t <;>
-  simp_all [repIn, hG e, (hG e).symm]
-
-lemma replaceEdges_loopless {G H : TwoTerm} (hG : G.Loopless) (hH : H.Loopless) :
-    (replaceEdges G H).Loopless := by
-  rintro ⟨e, j⟩ h
-  exact hH j (repIn_inj hG e h)
-
-lemma repIn_eq_inl {G H : TwoTerm} (e : G.E) (x : H.V) (u : G.V)
-    (h : repIn G H e x = Sum.inl u) :
-    (x = H.s ∧ u = G.a e) ∨ (x = H.t ∧ u = G.b e) := by
-  by_cases h1 : x = H.s
-  · subst h1; simp only [repIn, ↓reduceDIte, Sum.inl.injEq] at h; exact Or.inl ⟨rfl, h.symm⟩
-  · by_cases h2 : x = H.t
-    · subst h2; simp only [repIn, h1, ↓reduceDIte, Sum.inl.injEq] at h; exact Or.inr ⟨rfl, h.symm⟩
-    · simp [repIn, h1, h2] at h
-
-lemma repIn_eq_inr {G H : TwoTerm} (e : G.E) (x : H.V)
-    (e' : G.E) (y : {z : H.V // z ≠ H.s ∧ z ≠ H.t})
-    (h : repIn G H e x = Sum.inr (e', y)) : e = e' ∧ x = y.1 := by
-  by_cases h1 : x = H.s
-  · simp [repIn, h1] at h
-  · by_cases h2 : x = H.t
-    · subst h2; simp [repIn, h1] at h
-    · simp only [repIn, h1, h2, ↓reduceDIte, Sum.inr.injEq, Prod.mk.injEq] at h
-      exact ⟨h.1, congrArg Subtype.val h.2⟩
-
-lemma replaceEdges_noDirectEdge {G H : TwoTerm} (hG : G.NoDirectEdge) :
-    (replaceEdges G H).NoDirectEdge := by
-  rintro ⟨e, j⟩ (⟨ha, hb⟩ | ⟨ha, hb⟩)
-  · rcases repIn_eq_inl e (H.a j) G.s ha with ⟨_, h1⟩ | ⟨_, h1⟩ <;>
-    rcases repIn_eq_inl e (H.b j) G.t hb with ⟨_, h2⟩ | ⟨_, h2⟩
-    · exact G.hst (h1.trans h2.symm)
-    · exact hG e (Or.inl ⟨h1.symm, h2.symm⟩)
-    · exact hG e (Or.inr ⟨h2.symm, h1.symm⟩)
-    · exact G.hst (h1.trans h2.symm)
-  · rcases repIn_eq_inl e (H.a j) G.t ha with ⟨_, h1⟩ | ⟨_, h1⟩ <;>
-    rcases repIn_eq_inl e (H.b j) G.s hb with ⟨_, h2⟩ | ⟨_, h2⟩
-    · exact G.hst (h2.trans h1.symm)
-    · exact hG e (Or.inr ⟨h1.symm, h2.symm⟩)
-    · exact hG e (Or.inl ⟨h2.symm, h1.symm⟩)
-    · exact G.hst (h2.trans h1.symm)
-
-def repFiber {G H : TwoTerm} (B : Finset (G.E × H.E)) (e : G.E) : Finset H.E :=
-  (Finset.univ : Finset H.E).filter (fun j => (e, j) ∈ B)
-
-def repActive (G H : TwoTerm) (B : Finset (G.E × H.E)) : Finset G.E :=
-  (Finset.univ : Finset G.E).filter (fun e => (graphOf H.a H.b (repFiber B e)).Reachable H.s H.t)
-
-lemma replaceEdges_reach_and_intComp {G H : TwoTerm} (hG : G.Loopless) (B : Finset (G.E × H.E)) :
-    let R := replaceEdges G H
-    let A := repActive G H B
-    ((graphOf R.a R.b B).Reachable R.s R.t ↔ (graphOf G.a G.b A).Reachable G.s G.t) ∧
-    R.intComp B = G.intComp A + ∑ e : G.E, H.intComp (repFiber B e) := by
-  intro R A
-  let gG := graphOf G.a G.b A
-  let gR := graphOf R.a R.b B
-  let gH : G.E → SimpleGraph H.V := fun e => graphOf H.a H.b (repFiber B e)
-  have hHs : ∀ e, repIn G H e H.s = Sum.inl (G.a e) := fun e => by simp [repIn]
-  have hHt : ∀ e, repIn G H e H.t = Sum.inl (G.b e) := fun e => by simp [repIn, H.hst.symm]
-  have hH_adj : ∀ e u w, (gH e).Adj u w → gR.Adj (repIn G H e u) (repIn G H e w) := by
-    intro e u w hadj
-    rw [graphOf_adj] at hadj ⊢
-    rcases hadj with ⟨hne, j, hj, hpair⟩
-    have hjB : (e, j) ∈ B := (Finset.mem_filter.mp hj).2
-    refine ⟨fun h => hne (repIn_inj hG e h), (e, j), hjB, ?_⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Or.inl ⟨rfl, rfl⟩
-    · exact Or.inr ⟨rfl, rfl⟩
-  have hH_reach : ∀ e u w, (gH e).Reachable u w → gR.Reachable (repIn G H e u) (repIn G H e w) := by
-    intro e u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | cons hadj _ ih => exact (hH_adj e _ _ hadj).reachable.trans ih
-  have hG_reach : ∀ u w, gG.Reachable u w → gR.Reachable (Sum.inl u) (Sum.inl w) := by
-    intro u w ⟨p⟩
-    induction p with
-    | nil => exact SimpleGraph.Reachable.refl _
-    | @cons u₁ u₂ _ hadj _ ih =>
-      rw [graphOf_adj] at hadj
-      rcases hadj with ⟨_, e, he, hpair⟩
-      have hre : (gH e).Reachable H.s H.t := (Finset.mem_filter.mp he).2
-      have hab : gR.Reachable (Sum.inl (G.a e)) (Sum.inl (G.b e)) := by
-        rw [← hHs e, ← hHt e]; exact hH_reach e _ _ hre
-      have h12 : gR.Reachable (Sum.inl u₁) (Sum.inl u₂) := by
-        rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · exact hab
-        · exact hab.symm
-      exact h12.trans ih
-  have hstep_cls : ∀ u w : R.V, gR.Adj u w →
-      ∃ e x₁ x₂, u = repIn G H e x₁ ∧ w = repIn G H e x₂ ∧ (gH e).Adj x₁ x₂ := by
-    intro u w hadj
-    rw [graphOf_adj] at hadj
-    rcases hadj with ⟨hne, ⟨e, j⟩, hej, hpair⟩
-    have hj : j ∈ repFiber B e := Finset.mem_filter.mpr ⟨Finset.mem_univ _, hej⟩
-    rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact ⟨e, H.a j, H.b j, rfl, rfl, (graphOf_adj H.a H.b _ _ _).mpr
-        ⟨fun h => hne (congrArg (repIn G H e) h), j, hj, Or.inl ⟨rfl, rfl⟩⟩⟩
-    · exact ⟨e, H.b j, H.a j, rfl, rfl, (graphOf_adj H.a H.b _ _ _).mpr
-        ⟨fun h => hne (congrArg (repIn G H e) h), j, hj, Or.inr ⟨rfl, rfl⟩⟩⟩
-  -- For an internal vertex x₀ in fiber e₀ not reaching H.s or H.t, walks stay inside fiber e₀
-  have hInt_closed : ∀ (e₀ : G.E) (x₀ : H.V),
-      ¬ (gH e₀).Reachable x₀ H.s → ¬ (gH e₀).Reachable x₀ H.t →
-      ∀ v, gR.Reachable (repIn G H e₀ x₀) v →
-        ∃ x, v = repIn G H e₀ x ∧ (gH e₀).Reachable x₀ x := by
-    intro e₀ x₀ hns hnt v ⟨p⟩
-    let S : Set R.V := {w | ∃ x, w = repIn G H e₀ x ∧ (gH e₀).Reachable x₀ x}
-    have hclosed : ∀ u w, u ∈ S → gR.Adj u w → w ∈ S := by
-      intro u w ⟨x, hu, hrx⟩ hadj
-      rcases hstep_cls u w hadj with ⟨e, x₁, x₂, hx, hw, he_adj⟩
-      have hxs : x ≠ H.s := fun h => hns (h ▸ hrx)
-      have hxt : x ≠ H.t := fun h => hnt (h ▸ hrx)
-      have heq : repIn G H e x₁ = Sum.inr (e₀, ⟨x, hxs, hxt⟩) := by
-        simpa [repIn, hxs, hxt] using hx.symm.trans hu
-      rcases repIn_eq_inr e x₁ e₀ ⟨x, hxs, hxt⟩ heq with ⟨rfl, rfl⟩
-      exact ⟨x₂, hw, hrx.trans he_adj.reachable⟩
-    have hwalk : ∀ {u w}, gR.Walk u w → u ∈ S → w ∈ S := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p ⟨x₀, rfl, SimpleGraph.Reachable.refl _⟩
-  -- For a vertex u₀ : G.V, characterize what Sum.inl u₀ can reach in gR
-  have hG_reach_back : ∀ u₀ : G.V, ∀ v : R.V, gR.Reachable (Sum.inl u₀) v →
-      (∃ u, v = Sum.inl u ∧ gG.Reachable u₀ u) ∨
-      (∃ e x, v = repIn G H e x ∧
-        ((gG.Reachable u₀ (G.a e) ∧ (gH e).Reachable H.s x) ∨
-         (gG.Reachable u₀ (G.b e) ∧ (gH e).Reachable H.t x))) := by
-    intro u₀ v ⟨p⟩
-    let S : Set R.V :=
-      {w | (∃ u, w = Sum.inl u ∧ gG.Reachable u₀ u) ∨
-           (∃ e x, w = repIn G H e x ∧
-             ((gG.Reachable u₀ (G.a e) ∧ (gH e).Reachable H.s x) ∨
-              (gG.Reachable u₀ (G.b e) ∧ (gH e).Reachable H.t x)))}
-    have hclosed : ∀ u w, u ∈ S → gR.Adj u w → w ∈ S := by
-      intro u w hu hadj
-      rcases hstep_cls u w hadj with ⟨e, x₁, x₂, hx, hw, he_adj⟩
-      have hfrom_inl : ∀ u' : G.V, Sum.inl u' = repIn G H e x₁ → gG.Reachable u₀ u' → w ∈ S := by
-        intro u' hEq hru
-        rcases repIn_eq_inl e x₁ u' hEq.symm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · exact Or.inr ⟨e, x₂, hw, Or.inl ⟨hru, he_adj.reachable⟩⟩
-        · exact Or.inr ⟨e, x₂, hw, Or.inr ⟨hru, he_adj.reachable⟩⟩
-      have hfrom_rep : (gG.Reachable u₀ (G.a e) ∧ (gH e).Reachable H.s x₂) ∨
-                       (gG.Reachable u₀ (G.b e) ∧ (gH e).Reachable H.t x₂) → w ∈ S := by
-        intro hcond
-        by_cases hx2s : x₂ = H.s
-        · subst hx2s
-          have hw' : w = Sum.inl (G.a e) := hw.trans (hHs e)
-          rcases hcond with ⟨h1, _⟩ | ⟨h1, h2⟩
-          · exact Or.inl ⟨G.a e, hw', h1⟩
-          · have heA : e ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2.symm⟩
-            have hba : gG.Reachable (G.b e) (G.a e) :=
-              ((graphOf_adj G.a G.b A (G.b e) (G.a e)).mpr
-                ⟨(hG e).symm, e, heA, Or.inr ⟨rfl, rfl⟩⟩).reachable
-            exact Or.inl ⟨G.a e, hw', h1.trans hba⟩
-        · by_cases hx2t : x₂ = H.t
-          · subst hx2t
-            have hw' : w = Sum.inl (G.b e) := hw.trans (hHt e)
-            rcases hcond with ⟨h1, h2⟩ | ⟨h1, _⟩
-            · have heA : e ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2⟩
-              have hab : gG.Reachable (G.a e) (G.b e) :=
-                ((graphOf_adj G.a G.b A (G.a e) (G.b e)).mpr
-                  ⟨hG e, e, heA, Or.inl ⟨rfl, rfl⟩⟩).reachable
-              exact Or.inl ⟨G.b e, hw', h1.trans hab⟩
-            · exact Or.inl ⟨G.b e, hw', h1⟩
-          · exact Or.inr ⟨e, x₂, hw, hcond⟩
-      rcases hu with ⟨u', hu', hru⟩ | ⟨e', x', hu', hcond⟩
-      · exact hfrom_inl u' (hu'.symm.trans hx) hru
-      · by_cases hx's : x' = H.s
-        · subst hx's
-          have hu'' : u = Sum.inl (G.a e') := hu'.trans (hHs e')
-          have hru : gG.Reachable u₀ (G.a e') := by
-            rcases hcond with ⟨h1, _⟩ | ⟨h1, h2⟩
-            · exact h1
-            · have heA : e' ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2.symm⟩
-              exact h1.trans ((graphOf_adj G.a G.b A (G.b e') (G.a e')).mpr
-                ⟨(hG e').symm, e', heA, Or.inr ⟨rfl, rfl⟩⟩).reachable
-          exact hfrom_inl (G.a e') (hu''.symm.trans hx) hru
-        · by_cases hx't : x' = H.t
-          · subst hx't
-            have hu'' : u = Sum.inl (G.b e') := hu'.trans (hHt e')
-            have hru : gG.Reachable u₀ (G.b e') := by
-              rcases hcond with ⟨h1, h2⟩ | ⟨h1, _⟩
-              · have heA : e' ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2⟩
-                exact h1.trans ((graphOf_adj G.a G.b A (G.a e') (G.b e')).mpr
-                  ⟨hG e', e', heA, Or.inl ⟨rfl, rfl⟩⟩).reachable
-              · exact h1
-            exact hfrom_inl (G.b e') (hu''.symm.trans hx) hru
-          · have heq : repIn G H e x₁ = Sum.inr (e', ⟨x', hx's, hx't⟩) := by
-              simpa [repIn, hx's, hx't] using hx.symm.trans hu'
-            rcases repIn_eq_inr e x₁ e' ⟨x', hx's, hx't⟩ heq with ⟨rfl, rfl⟩
-            exact hfrom_rep (by
-              rcases hcond with ⟨h1, h2⟩ | ⟨h1, h2⟩
-              · exact Or.inl ⟨h1, h2.trans he_adj.reachable⟩
-              · exact Or.inr ⟨h1, h2.trans he_adj.reachable⟩)
-    have hwalk : ∀ {u w}, gR.Walk u w → u ∈ S → w ∈ S := by
-      intro u w p hu
-      induction p with
-      | nil => exact hu
-      | cons hadj _ ih => exact ih (hclosed _ _ hu hadj)
-    exact hwalk p (Or.inl ⟨u₀, rfl, SimpleGraph.Reachable.refl _⟩)
-  have hinl_reach_iff : ∀ u₁ u₂ : G.V, gR.Reachable (Sum.inl u₁) (Sum.inl u₂) ↔ gG.Reachable u₁ u₂ := by
-    intro u₁ u₂
+lemma SPGraph.dual_A_B (G : SPGraph) {q v : ℝ} (hq : q ≠ 0) (hv : v ≠ 0) :
+    G.dual.toTTG.A q v = q ^ (2 - (G.nv : ℤ)) * v ^ G.ne * G.toTTG.B q (q / v) ∧
+    G.dual.toTTG.B q v = q ^ (1 - (G.nv : ℤ)) * v ^ G.ne * G.toTTG.A q (q / v) := by
+  induction G with
+  | edge =>
+    simp only [SPGraph.dual, SPGraph.toTTG, SPGraph.nv, SPGraph.ne]
+    rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, (TTG.edge_A_B q (q / v)).1,
+      (TTG.edge_A_B q (q / v)).2]
     constructor
-    · intro hr
-      rcases hG_reach_back u₁ (Sum.inl u₂) hr with ⟨u, hu, hru⟩ | ⟨e, x, hx, hcond⟩
-      · exact Sum.inl.inj hu ▸ hru
-      · rcases repIn_eq_inl e x u₂ hx.symm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · rcases hcond with ⟨h1, _⟩ | ⟨h1, h2⟩
-          · exact h1
-          · have heA : e ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2.symm⟩
-            exact h1.trans ((graphOf_adj G.a G.b A (G.b e) (G.a e)).mpr
-              ⟨(hG e).symm, e, heA, Or.inr ⟨rfl, rfl⟩⟩).reachable
-        · rcases hcond with ⟨h1, h2⟩ | ⟨h1, _⟩
-          · have heA : e ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, h2⟩
-            exact h1.trans ((graphOf_adj G.a G.b A (G.a e) (G.b e)).mpr
-              ⟨hG e, e, heA, Or.inl ⟨rfl, rfl⟩⟩).reachable
-          · exact h1
-    · exact hG_reach u₁ u₂
-  have hst_iff : gR.Reachable R.s R.t ↔ gG.Reachable G.s G.t := hinl_reach_iff G.s G.t
-  -- Bijection on connected components: gR.ConnectedComponent ≃ gG.ConnectedComponent ⊕ Σ e, interior comps of gH e
-  let φ : gG.ConnectedComponent ⊕
-          (Σ e : G.E, {c : (gH e).ConnectedComponent //
-            c ≠ (gH e).connectedComponentMk H.s ∧ c ≠ (gH e).connectedComponentMk H.t}) →
-          gR.ConnectedComponent := fun s =>
-    match s with
-    | Sum.inl c =>
-      Quot.lift (fun u => gR.connectedComponentMk (Sum.inl u))
-        (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hG_reach _ _ hr)) c
-    | Sum.inr ⟨e, ⟨c, _⟩⟩ =>
-      Quot.lift (fun x => gR.connectedComponentMk (repIn G H e x))
-        (fun _ _ hr => SimpleGraph.ConnectedComponent.sound (hH_reach e _ _ hr)) c
-  have hbij : Function.Bijective φ := by
+    · simp
+    · norm_num; field_simp [hq, hv]
+  | par G1 G2 ih1 ih2 =>
+    have hn1 := G1.nv_ge_two
+    have hn2 := G2.nv_ge_two
+    simp only [SPGraph.dual, SPGraph.toTTG, SPGraph.nv, SPGraph.ne]
+    rw [(G1.dual.toTTG.ser_A_B G2.dual.toTTG q v).1,
+      (G1.dual.toTTG.ser_A_B G2.dual.toTTG q v).2,
+      (G1.toTTG.par_A_B G2.toTTG q (q / v)).1,
+      (G1.toTTG.par_A_B G2.toTTG q (q / v)).2,
+      ih1.1, ih1.2, ih2.1, ih2.2]
+    have he1 : (2 - (G1.nv : ℤ)) + (2 - (G2.nv : ℤ)) = 2 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ) := by omega
+    have he2 : (2 - (G1.nv : ℤ)) + (1 - (G2.nv : ℤ)) = 1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ) := by omega
+    have he3 : (1 - (G1.nv : ℤ)) + (2 - (G2.nv : ℤ)) = 1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ) := by omega
+    have he4 : 1 + (1 - (G1.nv : ℤ)) + (1 - (G2.nv : ℤ)) = 1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ) := by omega
+    have hq1 : q ^ (2 - (G1.nv : ℤ)) * q ^ (2 - (G2.nv : ℤ)) = q ^ (2 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq, he1]
+    have hq2 : q ^ (2 - (G1.nv : ℤ)) * q ^ (1 - (G2.nv : ℤ)) = q ^ (1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq, he2]
+    have hq3 : q ^ (1 - (G1.nv : ℤ)) * q ^ (2 - (G2.nv : ℤ)) = q ^ (1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq, he3]
+    have hq4 : q * q ^ (1 - (G1.nv : ℤ)) * q ^ (1 - (G2.nv : ℤ)) = q ^ (1 - ((G1.nv + G2.nv - 2 : ℕ) : ℤ)) := by
+      rw [mul_assoc, ← zpow_add₀ hq, ← zpow_one_add₀ hq]
+      congr 1; omega
     constructor
-    · rintro (c₁ | ⟨e₁, ⟨c₁, hc₁⟩⟩) (c₂ | ⟨e₂, ⟨c₂, hc₂⟩⟩) h
-      · congr 1
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ u₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ u₂ =>
-            exact SimpleGraph.ConnectedComponent.sound
-              ((hinl_reach_iff u₁ u₂).mp (SimpleGraph.ConnectedComponent.exact h))
-      · exfalso
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ u₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₂ =>
-            have hns : ¬ (gH e₂).Reachable x₂ H.s := fun hr => hc₂.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ (gH e₂).Reachable x₂ H.t := fun hr => hc₂.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hInt_closed e₂ x₂ hns hnt (Sum.inl u₁) (SimpleGraph.ConnectedComponent.exact h).symm with ⟨z, hz, hrz⟩
-            rcases repIn_eq_inl e₂ z u₁ hz.symm with ⟨rfl, _⟩ | ⟨rfl, _⟩
-            · exact hns hrz
-            · exact hnt hrz
-      · exfalso
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ u₂ =>
-            have hns : ¬ (gH e₁).Reachable x₁ H.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt : ¬ (gH e₁).Reachable x₁ H.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hInt_closed e₁ x₁ hns hnt (Sum.inl u₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-            rcases repIn_eq_inl e₁ z u₂ hz.symm with ⟨rfl, _⟩ | ⟨rfl, _⟩
-            · exact hns hrz
-            · exact hnt hrz
-      · congr 1
-        induction c₁ using SimpleGraph.ConnectedComponent.ind with
-        | _ x₁ =>
-          induction c₂ using SimpleGraph.ConnectedComponent.ind with
-          | _ x₂ =>
-            have hns₁ : ¬ (gH e₁).Reachable x₁ H.s := fun hr => hc₁.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt₁ : ¬ (gH e₁).Reachable x₁ H.t := fun hr => hc₁.2 (SimpleGraph.ConnectedComponent.sound hr)
-            have hns₂ : ¬ (gH e₂).Reachable x₂ H.s := fun hr => hc₂.1 (SimpleGraph.ConnectedComponent.sound hr)
-            have hnt₂ : ¬ (gH e₂).Reachable x₂ H.t := fun hr => hc₂.2 (SimpleGraph.ConnectedComponent.sound hr)
-            rcases hInt_closed e₁ x₁ hns₁ hnt₁ (repIn G H e₂ x₂) (SimpleGraph.ConnectedComponent.exact h) with ⟨z, hz, hrz⟩
-            have hx2s : x₂ ≠ H.s := fun h0 => hns₂ (h0 ▸ SimpleGraph.Reachable.refl _)
-            have hx2t : x₂ ≠ H.t := fun h0 => hnt₂ (h0 ▸ SimpleGraph.Reachable.refl _)
-            have hz' : repIn G H e₁ z = Sum.inr (e₂, ⟨x₂, hx2s, hx2t⟩) := by
-              simpa [repIn, hx2s, hx2t] using hz.symm
-            rcases repIn_eq_inr e₁ z e₂ ⟨x₂, hx2s, hx2t⟩ hz' with ⟨rfl, rfl⟩
-            congr 1; apply Subtype.ext
-            exact SimpleGraph.ConnectedComponent.sound hrz
-    · intro c
-      induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ v =>
-        rcases v with u | ⟨e, ⟨x, hxs, hxt⟩⟩
-        · exact ⟨Sum.inl (gG.connectedComponentMk u), rfl⟩
-        · have hv : Sum.inr (e, ⟨x, hxs, hxt⟩) = repIn G H e x := by simp [repIn, hxs, hxt]
-          by_cases h1 : (gH e).Reachable x H.s
-          · refine ⟨Sum.inl (gG.connectedComponentMk (G.a e)), ?_⟩
-            change gR.connectedComponentMk (Sum.inl (G.a e)) = gR.connectedComponentMk (Sum.inr (e, ⟨x, hxs, hxt⟩))
-            rw [hv, ← hHs e]
-            exact SimpleGraph.ConnectedComponent.sound (hH_reach e _ _ h1.symm)
-          · by_cases h2 : (gH e).Reachable x H.t
-            · refine ⟨Sum.inl (gG.connectedComponentMk (G.b e)), ?_⟩
-              change gR.connectedComponentMk (Sum.inl (G.b e)) = gR.connectedComponentMk (Sum.inr (e, ⟨x, hxs, hxt⟩))
-              rw [hv, ← hHt e]
-              exact SimpleGraph.ConnectedComponent.sound (hH_reach e _ _ h2.symm)
-            · have hc1 : (gH e).connectedComponentMk x ≠ (gH e).connectedComponentMk H.s :=
-                fun h => h1 (SimpleGraph.ConnectedComponent.exact h)
-              have hc2 : (gH e).connectedComponentMk x ≠ (gH e).connectedComponentMk H.t :=
-                fun h => h2 (SimpleGraph.ConnectedComponent.exact h)
-              refine ⟨Sum.inr ⟨e, ⟨(gH e).connectedComponentMk x, hc1, hc2⟩⟩, ?_⟩
-              exact congrArg gR.connectedComponentMk hv.symm
-  have hcomp_eq : comp R.a R.b B = comp G.a G.b A + ∑ e : G.E, H.intComp (repFiber B e) := by
-    have hcard := Nat.card_congr (Equiv.ofBijective φ hbij)
-    rw [comp, comp, ← hcard, Nat.card_eq_fintype_card, Fintype.card_sum, Fintype.card_sigma,
-      Nat.card_eq_fintype_card]
-    congr 1
-    refine Finset.sum_congr rfl ?_
-    intro e _
-    rw [intComp, Nat.card_eq_fintype_card]
-  refine ⟨hst_iff, ?_⟩
-  by_cases hr : gG.Reachable G.s G.t
-  · have hrR : gR.Reachable R.s R.t := hst_iff.mpr hr
-    have c1 := comp_eq_intComp_add_one G A hr
-    have c2 := comp_eq_intComp_add_one R B hrR
-    omega
-  · have hrR : ¬ gR.Reachable R.s R.t := fun h => hr (hst_iff.mp h)
-    have c1 := comp_eq_intComp_add_two G A hr
-    have c2 := comp_eq_intComp_add_two R B hrR
-    omega
+    · rw [pow_add]; linear_combination (v ^ G1.ne * v ^ G2.ne * G1.toTTG.B q (q / v) * G2.toTTG.B q (q / v)) * hq1
+    · rw [pow_add]
+      linear_combination
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.B q (q / v) * G2.toTTG.A q (q / v)) * hq2 +
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.A q (q / v) * G2.toTTG.B q (q / v)) * hq3 +
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.A q (q / v) * G2.toTTG.A q (q / v)) * hq4
+  | ser G1 G2 ih1 ih2 =>
+    have hn1 := G1.nv_ge_two
+    have hn2 := G2.nv_ge_two
+    simp only [SPGraph.dual, SPGraph.toTTG, SPGraph.nv, SPGraph.ne]
+    rw [(G1.dual.toTTG.par_A_B G2.dual.toTTG q v).1,
+      (G1.dual.toTTG.par_A_B G2.dual.toTTG q v).2,
+      (G1.toTTG.ser_A_B G2.toTTG q (q / v)).1,
+      (G1.toTTG.ser_A_B G2.toTTG q (q / v)).2,
+      ih1.1, ih1.2, ih2.1, ih2.2]
+    have hq1 : q ^ (2 - (G1.nv : ℤ)) * q ^ (2 - (G2.nv : ℤ)) =
+        q * q ^ (2 - ((G1.nv + G2.nv - 1 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq, ← zpow_one_add₀ hq]; congr 1; omega
+    have hq2 : q ^ (2 - (G1.nv : ℤ)) * q ^ (1 - (G2.nv : ℤ)) =
+        q ^ (2 - ((G1.nv + G2.nv - 1 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq]; congr 1; omega
+    have hq3 : q ^ (1 - (G1.nv : ℤ)) * q ^ (2 - (G2.nv : ℤ)) =
+        q ^ (2 - ((G1.nv + G2.nv - 1 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq]; congr 1; omega
+    have hq4 : q ^ (1 - (G1.nv : ℤ)) * q ^ (1 - (G2.nv : ℤ)) =
+        q ^ (1 - ((G1.nv + G2.nv - 1 : ℕ) : ℤ)) := by
+      rw [← zpow_add₀ hq]; congr 1; omega
+    constructor
+    · rw [pow_add]
+      linear_combination
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.B q (q / v) * G2.toTTG.B q (q / v)) * hq1 +
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.B q (q / v) * G2.toTTG.A q (q / v)) * hq2 +
+        (v ^ G1.ne * v ^ G2.ne * G1.toTTG.A q (q / v) * G2.toTTG.B q (q / v)) * hq3
+    · rw [pow_add]
+      linear_combination (v ^ G1.ne * v ^ G2.ne * G1.toTTG.A q (q / v) * G2.toTTG.A q (q / v)) * hq4
 
-lemma replaceEdges_sum_fiber {G H : TwoTerm} (hG : G.Loopless) (P : Finset G.E → Prop) (q v : ℝ) :
-    ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter (fun B => P (repActive G H B)),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card =
-      ∑ A ∈ (Finset.univ : Finset G.E).powerset.filter P,
-        q ^ G.intComp A * (H.zSame q v) ^ A.card * (H.zDiff q v) ^ (Fintype.card G.E - A.card) := by
-  have hpart :
-      ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter (fun B => P (repActive G H B)),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card =
-      ∑ A ∈ (Finset.univ : Finset G.E).powerset.filter P,
-        ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter (fun B => repActive G H B = A),
-          q ^ (replaceEdges G H).intComp B * v ^ B.card := by
-    rw [← Finset.sum_fiberwise_of_maps_to (g := repActive G H) (t := (Finset.univ : Finset G.E).powerset.filter P)]
-    · refine Finset.sum_congr rfl ?_
-      intro A hA
-      refine Finset.sum_congr ?_ (fun _ _ => rfl)
-      ext B
-      simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-      have hPA : P A := (Finset.mem_filter.mp hA).2
-      constructor
-      · rintro ⟨_, hEq⟩; exact hEq
-      · intro hEq; exact ⟨hEq.symm ▸ hPA, hEq⟩
-    · intro B hB
-      simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and] at hB ⊢
-      exact hB
-  rw [hpart]
-  refine Finset.sum_congr rfl ?_
-  intro A _
-  -- For fixed A, subsets B with repActive G H B = A correspond to functions f : G.E → Finset H.E
-  -- with f e ∈ if e ∈ A then H.sameSet else H.diffSet
-  let fam : G.E → Finset (Finset H.E) := fun e => if e ∈ A then H.sameSet else H.diffSet
-  have hinner :
-      ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter (fun B => repActive G H B = A),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card =
-      q ^ G.intComp A *
-        ∑ f ∈ Fintype.piFinset fam, ∏ e : G.E, (q ^ H.intComp (f e) * v ^ (f e).card) := by
-    rw [Finset.mul_sum]
-    refine Finset.sum_nbij'
-      (fun B e => repFiber B e)
-      (fun f => (Finset.univ : Finset (G.E × H.E)).filter (fun p => p.2 ∈ f p.1))
-      ?_ ?_ ?_ ?_ ?_
-    · intro B hB
-      have hAct : repActive G H B = A := (Finset.mem_filter.mp hB).2
-      rw [Fintype.mem_piFinset]
-      intro e
-      by_cases he : e ∈ A
-      · simp only [fam, he, ↓reduceIte, sameSet, Finset.mem_filter, Finset.mem_powerset,
-          Finset.subset_univ, true_and]
-        rw [← hAct] at he
-        exact (Finset.mem_filter.mp he).2
-      · simp only [fam, he, ↓reduceIte, diffSet, Finset.mem_filter, Finset.mem_powerset,
-          Finset.subset_univ, true_and]
-        rw [← hAct] at he
-        simpa [repActive] using he
-    · intro f hf
-      rw [Fintype.mem_piFinset] at hf
-      simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-      ext e
-      have hfib : repFiber ((Finset.univ : Finset (G.E × H.E)).filter (fun p => p.2 ∈ f p.1)) e = f e := by
-        ext j; simp [repFiber]
-      simp only [repActive, Finset.mem_filter, Finset.mem_univ, true_and, hfib]
-      have hfe := hf e
-      by_cases he : e ∈ A
-      · simp only [fam, he, ↓reduceIte, sameSet, Finset.mem_filter] at hfe
-        exact iff_of_true hfe.2 he
-      · simp only [fam, he, ↓reduceIte, diffSet, Finset.mem_filter] at hfe
-        exact iff_of_false hfe.2 he
-    · intro B _
-      ext ⟨e, j⟩; simp [repFiber]
-    · intro f _
-      ext e j; simp [repFiber]
-    · intro B hB
-      have hAct : repActive G H B = A := (Finset.mem_filter.mp hB).2
-      have hcomp := (replaceEdges_reach_and_intComp hG B).2
-      rw [hAct] at hcomp
-      have hcard : B.card = ∑ e : G.E, (repFiber B e).card := by
-        have h1 := Finset.card_eq_sum_card_fiberwise (f := Prod.fst) (s := B) (t := (Finset.univ : Finset G.E))
-          (fun _ _ => Finset.mem_univ _)
-        rw [h1]
-        refine Finset.sum_congr rfl ?_
-        intro e _
-        refine Finset.card_bij (fun p _ => p.2) ?_ ?_ ?_
-        · intro ⟨e', j⟩ hp
-          simp only [Finset.mem_filter] at hp
-          rcases hp with ⟨hmem, rfl⟩
-          exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, hmem⟩
-        · intro ⟨e₁, j₁⟩ h1 ⟨e₂, j₂⟩ h2 hEq
-          simp only [Finset.mem_filter] at h1 h2
-          rcases h1 with ⟨_, rfl⟩
-          rcases h2 with ⟨_, rfl⟩
-          exact Prod.ext rfl hEq
-        · intro j hj
-          exact ⟨(e, j), Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp hj).2, rfl⟩, rfl⟩
-      rw [hcomp, hcard, pow_add, Finset.prod_mul_distrib, Finset.prod_pow_eq_pow_sum,
-        Finset.prod_pow_eq_pow_sum]
-      ring
-  have hps : ∑ f ∈ Fintype.piFinset fam, ∏ e : G.E, (q ^ H.intComp (f e) * v ^ (f e).card) =
-      ∏ e : G.E, ∑ s ∈ fam e, (q ^ H.intComp s * v ^ s.card) :=
-    (Finset.prod_univ_sum (t := fam) (f := fun _ s => q ^ H.intComp s * v ^ s.card)).symm
-  rw [hinner, hps]
-  have hprod :
-      ∏ e : G.E, ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card =
-        (H.zSame q v) ^ A.card * (H.zDiff q v) ^ (Fintype.card G.E - A.card) := by
-    have hsplit := (Finset.prod_filter_mul_prod_filter_not (Finset.univ : Finset G.E)
-      (fun e => e ∈ A) (fun e => ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card)).symm
-    rw [hsplit]
-    have h1 : ∏ e ∈ (Finset.univ : Finset G.E).filter (fun e => e ∈ A),
-        ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card = (H.zSame q v) ^ A.card := by
-      have hfilt : (Finset.univ : Finset G.E).filter (fun e => e ∈ A) = A := by ext e; simp
-      rw [hfilt]
-      calc
-        ∏ e ∈ A, ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card
-          = ∏ _e ∈ A, H.zSame q v := by
-              refine Finset.prod_congr rfl ?_
-              intro e he; simp [fam, he, zSame]
-        _ = (H.zSame q v) ^ A.card := Finset.prod_const _
-    have h2 : ∏ e ∈ (Finset.univ : Finset G.E).filter (fun e => e ∉ A),
-        ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card =
-        (H.zDiff q v) ^ (Fintype.card G.E - A.card) := by
-      have hcard : ((Finset.univ : Finset G.E).filter (fun e => e ∉ A)).card =
-          Fintype.card G.E - A.card := by
-        rw [Finset.filter_not, Finset.card_sdiff, Finset.inter_univ, Finset.card_univ]
-        have : (Finset.univ : Finset G.E).filter (fun e => e ∈ A) = A := by ext e; simp
-        simp [this]
-      calc
-        ∏ e ∈ (Finset.univ : Finset G.E).filter (fun e => e ∉ A),
-            ∑ s ∈ fam e, q ^ H.intComp s * v ^ s.card
-          = ∏ _e ∈ (Finset.univ : Finset G.E).filter (fun e => e ∉ A), H.zDiff q v := by
-              refine Finset.prod_congr rfl ?_
-              intro e he
-              have hne : e ∉ A := (Finset.mem_filter.mp he).2
-              simp [fam, hne, zDiff]
-        _ = (H.zDiff q v) ^ ((Finset.univ : Finset G.E).filter (fun e => e ∉ A)).card :=
-            Finset.prod_const _
-        _ = (H.zDiff q v) ^ (Fintype.card G.E - A.card) := by rw [hcard]
-    rw [h1, h2]
-  rw [hprod]; ring
+lemma SPGraph.dual_Z_identify (G : SPGraph) {q v : ℝ} (hq : q ≠ 0) (hv : v ≠ 0) :
+    G.dual.toTTG.identify.Z q v =
+      q ^ (2 - (G.nv : ℤ)) * v ^ G.ne * G.toTTG.Z q (q / v) := by
+  rw [TTG.Z_identify, (G.dual_A_B hq hv).1, (G.dual_A_B hq hv).2, TTG.Z_eq]
+  have h1 : q ^ 2 * q ^ (2 - (G.nv : ℤ)) = q ^ (2 - (G.nv : ℤ)) * q * q := by ring
+  have h2 : q ^ 2 * q ^ (1 - (G.nv : ℤ)) = q ^ (2 - (G.nv : ℤ)) * q := by
+    rw [show q ^ 2 = q ^ (2 : ℤ) by rfl, ← zpow_add₀ hq, ← zpow_add_one₀ hq]
+    congr 1; omega
+  linear_combination
+    (v ^ G.ne * G.toTTG.B q (q / v)) * h1 + (v ^ G.ne * G.toTTG.A q (q / v)) * h2
 
-lemma replaceEdges_zSame {G H : TwoTerm} (hG : G.Loopless) (q v : ℝ) (hzd : H.zDiff q v ≠ 0) :
-    (replaceEdges G H).zSame q v =
-      (H.zDiff q v) ^ Fintype.card G.E * G.zSame q (H.vEff q v) := by
-  have h1 := replaceEdges_sum_fiber (H := H) hG (fun A => (graphOf G.a G.b A).Reachable G.s G.t) q v
-  have hlhs : (replaceEdges G H).zSame q v =
-      ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter
-        (fun B => (graphOf G.a G.b (repActive G H B)).Reachable G.s G.t),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card := by
-    unfold zSame sameSet
-    refine Finset.sum_congr ?_ (fun _ _ => rfl)
-    ext B
-    simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-    exact (replaceEdges_reach_and_intComp hG B).1
-  rw [hlhs, show ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter
-        (fun B => (graphOf G.a G.b (repActive G H B)).Reachable G.s G.t),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card =
-      ∑ A ∈ G.sameSet,
-        q ^ G.intComp A * (H.zSame q v) ^ A.card * (H.zDiff q v) ^ (Fintype.card G.E - A.card) by
-    convert h1 using 2
-    · ext B; simp
-    · ext A; simp [sameSet]]
-  conv_rhs => rw [zSame, Finset.mul_sum]
-  refine Finset.sum_congr rfl ?_
-  intro A _
-  have hle : A.card ≤ Fintype.card G.E := Finset.card_le_univ A
-  dsimp only [vEff]
-  rw [div_pow]
-  field_simp [hzd]
-  rw [mul_assoc (q ^ G.intComp A * H.zSame q v ^ A.card), ← pow_add, Nat.sub_add_cancel hle]
+lemma SPGraph.subst_A_B (G H : SPGraph) (q v : ℝ) (hB : H.toTTG.B q v ≠ 0) :
+    ∃ c : ℝ, c ≠ 0 ∧
+      (G.subst H).toTTG.A q v = c * G.toTTG.A q (H.toTTG.A q v / H.toTTG.B q v) ∧
+      (G.subst H).toTTG.B q v = c * G.toTTG.B q (H.toTTG.A q v / H.toTTG.B q v) := by
+  induction G with
+  | edge =>
+    refine ⟨H.toTTG.B q v, hB, ?_, ?_⟩
+    · simp only [SPGraph.subst, SPGraph.toTTG, (TTG.edge_A_B q _).1]; field_simp [hB]
+    · simp only [SPGraph.subst, SPGraph.toTTG, (TTG.edge_A_B q _).2]; ring
+  | par G1 G2 ih1 ih2 =>
+    rcases ih1 with ⟨c1, hc1, hA1, hB1⟩
+    rcases ih2 with ⟨c2, hc2, hA2, hB2⟩
+    refine ⟨c1 * c2, mul_ne_zero hc1 hc2, ?_, ?_⟩
+    · simp only [SPGraph.subst, SPGraph.toTTG]
+      rw [((G1.subst H).toTTG.par_A_B (G2.subst H).toTTG q v).1,
+        (G1.toTTG.par_A_B G2.toTTG q _).1, hA1, hB1, hA2, hB2]; ring
+    · simp only [SPGraph.subst, SPGraph.toTTG]
+      rw [((G1.subst H).toTTG.par_A_B (G2.subst H).toTTG q v).2,
+        (G1.toTTG.par_A_B G2.toTTG q _).2, hB1, hB2]; ring
+  | ser G1 G2 ih1 ih2 =>
+    rcases ih1 with ⟨c1, hc1, hA1, hB1⟩
+    rcases ih2 with ⟨c2, hc2, hA2, hB2⟩
+    refine ⟨c1 * c2, mul_ne_zero hc1 hc2, ?_, ?_⟩
+    · simp only [SPGraph.subst, SPGraph.toTTG]
+      rw [((G1.subst H).toTTG.ser_A_B (G2.subst H).toTTG q v).1,
+        (G1.toTTG.ser_A_B G2.toTTG q _).1, hA1, hA2]; ring
+    · simp only [SPGraph.subst, SPGraph.toTTG]
+      rw [((G1.subst H).toTTG.ser_A_B (G2.subst H).toTTG q v).2,
+        (G1.toTTG.ser_A_B G2.toTTG q _).2, hA1, hB1, hA2, hB2]; ring
 
-lemma replaceEdges_zDiff {G H : TwoTerm} (hG : G.Loopless) (q v : ℝ) (hzd : H.zDiff q v ≠ 0) :
-    (replaceEdges G H).zDiff q v =
-      (H.zDiff q v) ^ Fintype.card G.E * G.zDiff q (H.vEff q v) := by
-  have h1 := replaceEdges_sum_fiber (H := H) hG (fun A => ¬ (graphOf G.a G.b A).Reachable G.s G.t) q v
-  have hlhs : (replaceEdges G H).zDiff q v =
-      ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter
-        (fun B => ¬ (graphOf G.a G.b (repActive G H B)).Reachable G.s G.t),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card := by
-    unfold zDiff diffSet
-    refine Finset.sum_congr ?_ (fun _ _ => rfl)
-    ext B
-    simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-    exact not_congr (replaceEdges_reach_and_intComp hG B).1
-  rw [hlhs, show ∑ B ∈ (Finset.univ : Finset (G.E × H.E)).powerset.filter
-        (fun B => ¬ (graphOf G.a G.b (repActive G H B)).Reachable G.s G.t),
-        q ^ (replaceEdges G H).intComp B * v ^ B.card =
-      ∑ A ∈ G.diffSet,
-        q ^ G.intComp A * (H.zSame q v) ^ A.card * (H.zDiff q v) ^ (Fintype.card G.E - A.card) by
-    convert h1 using 2
-    · ext B; simp
-    · ext A; simp [diffSet]]
-  conv_rhs => arg 2; rw [zDiff]
-  rw [Finset.mul_sum]
-  refine Finset.sum_congr rfl ?_
-  intro A _
-  have hle : A.card ≤ Fintype.card G.E := Finset.card_le_univ A
-  dsimp only [vEff]
-  rw [div_pow]
-  field_simp [hzd]
-  rw [mul_assoc (q ^ G.intComp A * H.zSame q v ^ A.card), ← pow_add, Nat.sub_add_cancel hle]
+/-! ### Section 3: Good TTGs, asymptotics, and Thomassen dipole root-finding -/
 
-/-! ## Section 3: Thomassen IVT lemma, Parallel Engine, and Series Engine -/
+def TTG.Loopless (F : TTG) : Prop :=
+  ∀ e : F.E, F.a e ≠ F.b e
 
-lemma exists_zero_of_ratio_ne {q₁ q₂ : ℝ} (hq : q₁ < q₂)
-    {a b c : ℝ → ℝ}
-    (ha_cont : ContinuousOn a (Set.Icc q₁ q₂))
-    (hb_cont : ContinuousOn b (Set.Icc q₁ q₂))
-    (hc_cont : ContinuousOn c (Set.Icc q₁ q₂))
-    (ha_gt : ∀ q ∈ Set.Icc q₁ q₂, 1 < a q)
-    (hb_pos : ∀ q ∈ Set.Icc q₁ q₂, 0 < b q)
-    (hb_lt : ∀ q ∈ Set.Icc q₁ q₂, b q < 1)
-    (hc_pos : ∀ q ∈ Set.Icc q₁ q₂, 0 < c q)
-    (hratio : Real.log (a q₁) / (-Real.log (b q₁)) ≠ Real.log (a q₂) / (-Real.log (b q₂)))
-    (ps pt : Bool) :
-    ∃ (s t : ℕ) (q' : ℝ),
-      1 ≤ s ∧ 1 ≤ t ∧
-      (s % 2 = if ps then 1 else 0) ∧
-      (t % 2 = if pt then 1 else 0) ∧
-      q' ∈ Set.Icc q₁ q₂ ∧
-      a q' ^ s * b q' ^ t = c q' := by
-  have hq1_mem : q₁ ∈ Set.Icc q₁ q₂ := ⟨le_refl _, le_of_lt hq⟩
-  have hq2_mem : q₂ ∈ Set.Icc q₁ q₂ := ⟨le_of_lt hq, le_refl _⟩
-  have hla1 : 0 < Real.log (a q₁) := Real.log_pos (ha_gt q₁ hq1_mem)
-  have hla2 : 0 < Real.log (a q₂) := Real.log_pos (ha_gt q₂ hq2_mem)
-  have hlb1 : 0 < -Real.log (b q₁) := neg_pos.mpr (Real.log_neg (hb_pos q₁ hq1_mem) (hb_lt q₁ hq1_mem))
-  have hlb2 : 0 < -Real.log (b q₂) := neg_pos.mpr (Real.log_neg (hb_pos q₂ hq2_mem) (hb_lt q₂ hq2_mem))
-  let r₁ := Real.log (a q₁) / (-Real.log (b q₁))
-  let r₂ := Real.log (a q₂) / (-Real.log (b q₂))
-  have hr1_pos : 0 < r₁ := div_pos hla1 hlb1
-  have hr2_pos : 0 < r₂ := div_pos hla2 hlb2
-  let M := max |Real.log (c q₁) / (-Real.log (b q₁))| |Real.log (c q₂) / (-Real.log (b q₂))|
-  have hM_nonneg : 0 ≤ M := le_trans (abs_nonneg _) (le_max_left _ _)
-  have hM1 : |Real.log (c q₁) / (-Real.log (b q₁))| ≤ M := le_max_left _ _
-  have hM2 : |Real.log (c q₂) / (-Real.log (b q₂))| ≤ M := le_max_right _ _
-  -- Helper to pick s, t when one endpoint has strictly smaller ratio
-  have hchoose : ∀ (lo hi : ℝ), 0 < lo → lo < hi →
-      ∃ (s t : ℕ), 1 ≤ s ∧ 1 ≤ t ∧
-        (s % 2 = if ps then 1 else 0) ∧
-        (t % 2 = if pt then 1 else 0) ∧
-        (s : ℝ) * lo + M < (t : ℝ) ∧ (t : ℝ) < (s : ℝ) * hi - M := by
-    intro lo hi hlo hlt
-    obtain ⟨k, hk⟩ := exists_nat_gt ((2 * M + 5) / (hi - lo))
-    let s : ℕ := if ps then 2 * k + 1 else 2 * k + 2
-    have hs1 : 1 ≤ s := by dsimp [s]; split_ifs <;> omega
-    have hs_par : s % 2 = if ps then 1 else 0 := by dsimp [s]; split_ifs <;> omega
-    have hs_ge : (2 * M + 5) / (hi - lo) < (s : ℝ) := by
-      have hk_le : (k : ℝ) ≤ (s : ℝ) := by
-        dsimp [s]; split_ifs <;> push_cast <;> linarith
-      linarith
-    have hgap : 2 * M + 5 < (s : ℝ) * (hi - lo) := by
-      have hpos : 0 < hi - lo := sub_pos.mpr hlt
-      exact (div_lt_iff₀ hpos).mp hs_ge
-    let L : ℝ := (s : ℝ) * lo + M
-    have hL_pos : 0 < L := by
-      have hs_pos : (0 : ℝ) < (s : ℝ) := Nat.cast_pos.mpr (by omega)
-      nlinarith
-    let m : ℕ := Nat.floor L + 1
-    have hm1 : 1 ≤ m := by omega
-    have hm_gt : L < (m : ℝ) := by
-      dsimp [m]; push_cast; exact Nat.lt_floor_add_one L
-    have hm_le : (m : ℝ) ≤ L + 1 := by
-      dsimp [m]; push_cast
-      have := Nat.floor_le (le_of_lt hL_pos)
-      linarith
-    let t : ℕ := if m % 2 = (if pt then 1 else 0) then m else m + 1
-    have ht1 : 1 ≤ t := by dsimp [t]; split_ifs <;> omega
-    have ht_par : t % 2 = if pt then 1 else 0 := by dsimp [t]; split_ifs <;> cases pt <;> omega
-    have ht_gt : L < (t : ℝ) := by
-      dsimp [t]; split_ifs
-      all_goals first | exact hm_gt | (push_cast; linarith)
-    have ht_lt : (t : ℝ) < (s : ℝ) * hi - M := by
-      have ht_le : (t : ℝ) ≤ (m : ℝ) + 1 := by
-        dsimp [t]; split_ifs <;> push_cast <;> linarith
-      linarith
-    exact ⟨s, t, hs1, ht1, hs_par, ht_par, ht_gt, ht_lt⟩
-  have hcont_g : ∀ s t : ℕ, ContinuousOn (fun q => a q ^ s * b q ^ t - c q) (Set.Icc q₁ q₂) :=
-    fun s t => ((ha_cont.pow s).mul (hb_cont.pow t)).sub hc_cont
-  have hsign_lt : ∀ (s t : ℕ) (q : ℝ), q ∈ Set.Icc q₁ q₂ →
-      (s : ℝ) * (Real.log (a q) / (-Real.log (b q))) + |Real.log (c q) / (-Real.log (b q))| < (t : ℝ) →
-      a q ^ s * b q ^ t < c q := by
-    intro s t q hq_mem hlt
-    have ha' := lt_trans zero_lt_one (ha_gt q hq_mem)
-    have hb' := hb_pos q hq_mem
-    have hc' := hc_pos q hq_mem
-    have hlb : 0 < -Real.log (b q) := neg_pos.mpr (Real.log_neg hb' (hb_lt q hq_mem))
-    have hlog_lt : Real.log (a q ^ s * b q ^ t) < Real.log (c q) := by
-      rw [Real.log_mul (pow_ne_zero s (ne_of_gt ha')) (pow_ne_zero t (ne_of_gt hb')),
-        Real.log_pow, Real.log_pow]
-      have h1 : Real.log (c q) / (-Real.log (b q)) ≥ -|Real.log (c q) / (-Real.log (b q))| :=
-        neg_abs_le _
-      have h2 : (s : ℝ) * (Real.log (a q) / (-Real.log (b q))) - (t : ℝ) <
-          Real.log (c q) / (-Real.log (b q)) := by linarith
-      have h3 := mul_lt_mul_of_pos_right h2 hlb
-      have hlb_ne : Real.log (b q) ≠ 0 := by linarith
-      have hlhs : ((s : ℝ) * (Real.log (a q) / (-Real.log (b q))) - (t : ℝ)) * (-Real.log (b q)) =
-          (s : ℝ) * Real.log (a q) + (t : ℝ) * Real.log (b q) := by
-        field_simp [hlb_ne]; ring
-      have hrhs : Real.log (c q) / (-Real.log (b q)) * (-Real.log (b q)) = Real.log (c q) := by
-        field_simp [hlb_ne]
-      linarith
-    exact (Real.log_lt_log_iff (mul_pos (pow_pos ha' s) (pow_pos hb' t)) hc').mp hlog_lt
-  have hsign_gt : ∀ (s t : ℕ) (q : ℝ), q ∈ Set.Icc q₁ q₂ →
-      (t : ℝ) < (s : ℝ) * (Real.log (a q) / (-Real.log (b q))) - |Real.log (c q) / (-Real.log (b q))| →
-      c q < a q ^ s * b q ^ t := by
-    intro s t q hq_mem hlt
-    have ha' := lt_trans zero_lt_one (ha_gt q hq_mem)
-    have hb' := hb_pos q hq_mem
-    have hc' := hc_pos q hq_mem
-    have hlb : 0 < -Real.log (b q) := neg_pos.mpr (Real.log_neg hb' (hb_lt q hq_mem))
-    have hlog_gt : Real.log (c q) < Real.log (a q ^ s * b q ^ t) := by
-      rw [Real.log_mul (pow_ne_zero s (ne_of_gt ha')) (pow_ne_zero t (ne_of_gt hb')),
-        Real.log_pow, Real.log_pow]
-      have h1 : Real.log (c q) / (-Real.log (b q)) ≤ |Real.log (c q) / (-Real.log (b q))| :=
-        le_abs_self _
-      have h2 : Real.log (c q) / (-Real.log (b q)) <
-          (s : ℝ) * (Real.log (a q) / (-Real.log (b q))) - (t : ℝ) := by linarith
-      have h3 := mul_lt_mul_of_pos_right h2 hlb
-      have hlb_ne : Real.log (b q) ≠ 0 := by linarith
-      have hrhs : ((s : ℝ) * (Real.log (a q) / (-Real.log (b q))) - (t : ℝ)) * (-Real.log (b q)) =
-          (s : ℝ) * Real.log (a q) + (t : ℝ) * Real.log (b q) := by
-        field_simp [hlb_ne]; ring
-      have hlhs : Real.log (c q) / (-Real.log (b q)) * (-Real.log (b q)) = Real.log (c q) := by
-        field_simp [hlb_ne]
-      linarith
-    exact (Real.log_lt_log_iff hc' (mul_pos (pow_pos ha' s) (pow_pos hb' t))).mp hlog_gt
-  rcases lt_or_gt_of_ne hratio with hlt | hgt
-  · obtain ⟨s, t, hs1, ht1, hs_par, ht_par, h1, h2⟩ := hchoose r₁ r₂ hr1_pos hlt
-    dsimp only [r₁, r₂] at h1 h2
-    have hg1 : a q₁ ^ s * b q₁ ^ t - c q₁ < 0 := sub_neg.mpr (hsign_lt s t q₁ hq1_mem (by linarith))
-    have hg2 : 0 < a q₂ ^ s * b q₂ ^ t - c q₂ := sub_pos.mpr (hsign_gt s t q₂ hq2_mem (by linarith))
-    have hmem : (0 : ℝ) ∈ Set.Icc (a q₁ ^ s * b q₁ ^ t - c q₁) (a q₂ ^ s * b q₂ ^ t - c q₂) :=
-      ⟨le_of_lt hg1, le_of_lt hg2⟩
-    obtain ⟨q', hq'_mem, hq'_eq⟩ := intermediate_value_Icc (le_of_lt hq) (hcont_g s t) hmem
-    exact ⟨s, t, q', hs1, ht1, hs_par, ht_par, hq'_mem, sub_eq_zero.mp hq'_eq⟩
-  · obtain ⟨s, t, hs1, ht1, hs_par, ht_par, h1, h2⟩ := hchoose r₂ r₁ hr2_pos hgt
-    dsimp only [r₁, r₂] at h1 h2
-    have hg1 : 0 < a q₁ ^ s * b q₁ ^ t - c q₁ := sub_pos.mpr (hsign_gt s t q₁ hq1_mem (by linarith))
-    have hg2 : a q₂ ^ s * b q₂ ^ t - c q₂ < 0 := sub_neg.mpr (hsign_lt s t q₂ hq2_mem (by linarith))
-    have hmem : (0 : ℝ) ∈ Set.Icc (a q₂ ^ s * b q₂ ^ t - c q₂) (a q₁ ^ s * b q₁ ^ t - c q₁) :=
-      ⟨le_of_lt hg2, le_of_lt hg1⟩
-    obtain ⟨q', hq'_mem, hq'_eq⟩ := intermediate_value_Icc' (le_of_lt hq) (hcont_g s t) hmem
-    exact ⟨s, t, q', hs1, ht1, hs_par, ht_par, hq'_mem, sub_eq_zero.mp hq'_eq⟩
+def TTG.Good (F : TTG) : Prop :=
+  F.Loopless ∧ ∀ e : F.E, s(F.a e, F.b e) ≠ s(F.x, F.y)
 
-/-! ### Polynomial representation and degree bounds for TwoTerm -/
+lemma TTG.edge_loopless : TTG.edge.Loopless := fun _ => by decide +revert
 
-def zSamePoly (G : TwoTerm) (v : ℝ) : Polynomial ℝ :=
-  ∑ A ∈ G.sameSet, Polynomial.C (v ^ A.card) * Polynomial.X ^ G.intComp A
+lemma TTG.substFam_loopless {G : TTG} {H : G.E → TTG}
+    (hG : G.Loopless) (hH : ∀ i, (H i).Loopless) : (G.substFam H).Loopless := by
+  rintro ⟨i, e⟩ h
+  have hne : (H i).a e ≠ (H i).b e := hH i e
+  change substEmbed G H i ((H i).a e) = substEmbed G H i ((H i).b e) at h
+  unfold substEmbed at h
+  by_cases hax : (H i).a e = (H i).x
+  · rw [dif_pos hax] at h
+    by_cases hbx : (H i).b e = (H i).x
+    · exact hne (hax.trans hbx.symm)
+    · rw [dif_neg hbx] at h
+      by_cases hby : (H i).b e = (H i).y
+      · rw [dif_pos hby] at h; exact hG i (Sum.inl.inj h)
+      · rw [dif_neg hby] at h; cases h
+  · rw [dif_neg hax] at h
+    by_cases hay : (H i).a e = (H i).y
+    · rw [dif_pos hay] at h
+      by_cases hbx : (H i).b e = (H i).x
+      · rw [dif_pos hbx] at h; exact (hG i).symm (Sum.inl.inj h)
+      · rw [dif_neg hbx] at h
+        by_cases hby : (H i).b e = (H i).y
+        · exact hne (hay.trans hby.symm)
+        · rw [dif_neg hby] at h; cases h
+    · rw [dif_neg hay] at h
+      by_cases hbx : (H i).b e = (H i).x
+      · rw [dif_pos hbx] at h; cases h
+      · rw [dif_neg hbx] at h
+        by_cases hby : (H i).b e = (H i).y
+        · rw [dif_pos hby] at h; cases h
+        · rw [dif_neg hby] at h
+          exact hne (congrArg Subtype.val (eq_of_heq (Sigma.mk.inj_iff.mp (Sum.inr.inj h)).2))
 
-def zDiffPoly (G : TwoTerm) (v : ℝ) : Polynomial ℝ :=
-  ∑ A ∈ G.diffSet, Polynomial.C (v ^ A.card) * Polynomial.X ^ G.intComp A
+lemma TTG.par_loopless {F1 F2 : TTG} (h1 : F1.Loopless) (h2 : F2.Loopless) :
+    (F1.par F2).Loopless :=
+  TTG.substFam_loopless (fun b => by cases b <;> decide) (fun b => by cases b <;> assumption)
 
-lemma eval_zSamePoly (G : TwoTerm) (q v : ℝ) :
-    (G.zSamePoly v).eval q = G.zSame q v := by
-  simp [zSamePoly, zSame, Polynomial.eval_finsetSum, mul_comm]
+lemma TTG.ser_good {F1 F2 : TTG} (h1 : F1.Loopless) (h2 : F2.Loopless) :
+    (F1.ser F2).Good := by
+  refine ⟨TTG.substFam_loopless (fun b => by cases b <;> decide)
+    (fun b => by cases b <;> assumption), ?_⟩
+  rintro ⟨b, e⟩ h
+  cases b
+  · have hno0 : ∀ u, substEmbed TTG.path2 (fun b : Bool => Bool.rec F2 F1 b) false u ≠ Sum.inl 0 := by
+      intro u hu
+      unfold substEmbed at hu
+      by_cases h1x : u = F2.x
+      · rw [dif_pos h1x] at hu; exact absurd (Sum.inl.inj hu) (by decide)
+      · rw [dif_neg h1x] at hu
+        by_cases h1y : u = F2.y
+        · rw [dif_pos h1y] at hu; exact absurd (Sum.inl.inj hu) (by decide)
+        · rw [dif_neg h1y] at hu; cases hu
+    rcases Sym2.eq_iff.mp h with ⟨hl, _⟩ | ⟨_, hr⟩
+    · exact hno0 _ hl
+    · exact hno0 _ hr
+  · have hno1 : ∀ u, substEmbed TTG.path2 (fun b : Bool => Bool.rec F2 F1 b) true u ≠ Sum.inl 1 := by
+      intro u hu
+      unfold substEmbed at hu
+      by_cases h1x : u = F1.x
+      · rw [dif_pos h1x] at hu; exact absurd (Sum.inl.inj hu) (by decide)
+      · rw [dif_neg h1x] at hu
+        by_cases h1y : u = F1.y
+        · rw [dif_pos h1y] at hu; exact absurd (Sum.inl.inj hu) (by decide)
+        · rw [dif_neg h1y] at hu; cases hu
+    rcases Sym2.eq_iff.mp h with ⟨_, hr⟩ | ⟨hl, _⟩
+    · exact hno1 _ hr
+    · exact hno1 _ hl
 
-lemma eval_zDiffPoly (G : TwoTerm) (q v : ℝ) :
-    (G.zDiffPoly v).eval q = G.zDiff q v := by
-  simp [zDiffPoly, zDiff, Polynomial.eval_finsetSum, mul_comm]
+lemma substFam_edge_ne_xy {G : TTG} {H : G.E → TTG} {i : G.E} {e : (H i).E}
+    (hGH : s(G.a i, G.b i) ≠ s(G.x, G.y) ∨ s((H i).a e, (H i).b e) ≠ s((H i).x, (H i).y)) :
+    s((G.substFam H).a ⟨i, e⟩, (G.substFam H).b ⟨i, e⟩) ≠ s((G.substFam H).x, (G.substFam H).y) := by
+  intro h
+  change s(substEmbed G H i ((H i).a e), substEmbed G H i ((H i).b e)) = s(Sum.inl G.x, Sum.inl G.y) at h
+  have hinl : ∀ u : (H i).V, (∃ w : G.V, substEmbed G H i u = Sum.inl w) →
+      (u = (H i).x ∧ substEmbed G H i u = Sum.inl (G.a i)) ∨
+      (u = (H i).y ∧ substEmbed G H i u = Sum.inl (G.b i)) := by
+    intro u ⟨w, hw⟩
+    unfold substEmbed at hw ⊢
+    by_cases hux : u = (H i).x
+    · exact Or.inl ⟨hux, by rw [dif_pos hux]⟩
+    · rw [dif_neg hux] at hw ⊢
+      by_cases huy : u = (H i).y
+      · exact Or.inr ⟨huy, by rw [dif_pos huy]⟩
+      · rw [dif_neg huy] at hw; cases hw
+  have ha_inl : ∃ w, substEmbed G H i ((H i).a e) = Sum.inl w := by
+    rcases Sym2.eq_iff.mp h with ⟨hl, _⟩ | ⟨hl, _⟩
+    · exact ⟨G.x, hl⟩
+    · exact ⟨G.y, hl⟩
+  have hb_inl : ∃ w, substEmbed G H i ((H i).b e) = Sum.inl w := by
+    rcases Sym2.eq_iff.mp h with ⟨_, hr⟩ | ⟨_, hr⟩
+    · exact ⟨G.y, hr⟩
+    · exact ⟨G.x, hr⟩
+  rcases hinl _ ha_inl with ⟨hax, hfa⟩ | ⟨hay, hfa⟩ <;>
+    rcases hinl _ hb_inl with ⟨hbx, hfb⟩ | ⟨hby, hfb⟩
+  · rw [hfa, hfb] at h
+    rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · exact G.hxy ((Sum.inl.inj h1).symm.trans (Sum.inl.inj h2))
+    · exact G.hxy ((Sum.inl.inj h2).symm.trans (Sum.inl.inj h1))
+  · rcases hGH with hG | hH
+    · rw [hfa, hfb] at h
+      rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+      · exact hG (by rw [Sum.inl.inj h1, Sum.inl.inj h2])
+      · exact hG (by rw [Sum.inl.inj h1, Sum.inl.inj h2, Sym2.eq_swap])
+    · exact hH (by rw [hax, hby])
+  · rcases hGH with hG | hH
+    · rw [hfa, hfb] at h
+      rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+      · exact hG (by rw [Sum.inl.inj h1, Sum.inl.inj h2, Sym2.eq_swap])
+      · exact hG (by rw [Sum.inl.inj h1, Sum.inl.inj h2])
+    · exact hH (by rw [hay, hbx, Sym2.eq_swap])
+  · rw [hfa, hfb] at h
+    rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · exact G.hxy ((Sum.inl.inj h1).symm.trans (Sum.inl.inj h2))
+    · exact G.hxy ((Sum.inl.inj h2).symm.trans (Sum.inl.inj h1))
 
-lemma continuous_zSame_q (G : TwoTerm) (v : ℝ) : Continuous (fun q => G.zSame q v) := by
-  have h : (fun q => G.zSame q v) = fun q => (G.zSamePoly v).eval q := by
-    ext q; exact (G.eval_zSamePoly q v).symm
-  rw [h]; exact (G.zSamePoly v).continuous
+lemma TTG.par_good {F1 F2 : TTG} (h1 : F1.Good) (h2 : F2.Good) : (F1.par F2).Good :=
+  ⟨TTG.par_loopless h1.1 h2.1, fun ⟨b, e⟩ =>
+    substFam_edge_ne_xy (Or.inr (by cases b; exact h2.2 e; exact h1.2 e))⟩
 
-lemma continuous_zDiff_q (G : TwoTerm) (v : ℝ) : Continuous (fun q => G.zDiff q v) := by
-  have h : (fun q => G.zDiff q v) = fun q => (G.zDiffPoly v).eval q := by
-    ext q; exact (G.eval_zDiffPoly q v).symm
-  rw [h]; exact (G.zDiffPoly v).continuous
+lemma TTG.subst_good {G H : TTG} (hGL : G.Loopless) (hHL : H.Loopless)
+    (hGood : G.Good ∨ H.Good) : (G.subst H).Good :=
+  ⟨TTG.substFam_loopless hGL (fun _ => hHL), fun ⟨i, e⟩ =>
+    substFam_edge_ne_xy (hGood.elim (fun h => Or.inl (h.2 i)) (fun h => Or.inr (h.2 e)))⟩
 
-lemma continuous_zSame_v (G : TwoTerm) (q : ℝ) : Continuous (fun v => G.zSame q v) := by
-  unfold zSame
-  exact continuous_finsetSum _ (fun A _ => continuous_const.mul (continuous_pow A.card))
+def SPGraph.HasSer : SPGraph → Prop
+  | .edge => False
+  | .par G1 G2 => G1.HasSer ∧ G2.HasSer
+  | .ser _ _ => True
 
-lemma continuous_zDiff_v (G : TwoTerm) (q : ℝ) : Continuous (fun v => G.zDiff q v) := by
-  unfold zDiff
-  exact continuous_finsetSum _ (fun A _ => continuous_const.mul (continuous_pow A.card))
+lemma SPGraph.loopless (G : SPGraph) : G.toTTG.Loopless := by
+  induction G with
+  | edge => exact TTG.edge_loopless
+  | par G1 G2 ih1 ih2 => exact TTG.par_loopless ih1 ih2
+  | ser G1 G2 ih1 ih2 => exact (TTG.ser_good ih1 ih2).1
 
-lemma eq_of_reachable_empty {V E : Type*} (a b : E → V) {u w : V}
-    (h : (graphOf a b (∅ : Finset E)).Reachable u w) : u = w := by
-  rcases h with ⟨p⟩
-  cases p with
-  | nil => rfl
-  | cons hadj _ => simp [graphOf_adj] at hadj
+lemma SPGraph.good_of_hasSer {G : SPGraph} (h : G.HasSer) : G.toTTG.Good := by
+  induction G with
+  | edge => exact False.elim h
+  | par G1 G2 ih1 ih2 => exact TTG.par_good (ih1 h.1) (ih2 h.2)
+  | ser G1 G2 _ _ => exact TTG.ser_good G1.loopless G2.loopless
 
-lemma empty_mem_diffSet (G : TwoTerm) : (∅ : Finset G.E) ∈ G.diffSet := by
-  simp only [diffSet, Finset.mem_filter, Finset.mem_powerset, Finset.empty_subset, true_and]
-  intro hr
-  exact G.hst (eq_of_reachable_empty G.a G.b hr)
+lemma SPGraph.subst_hasSer {G H : SPGraph} (h : G.HasSer ∨ H.HasSer) :
+    (G.subst H).HasSer := by
+  induction G with
+  | edge =>
+    rcases h with hG | hH
+    · exact False.elim hG
+    · exact hH
+  | par G1 G2 ih1 ih2 =>
+    rcases h with ⟨h1, h2⟩ | hH
+    · exact ⟨ih1 (Or.inl h1), ih2 (Or.inl h2)⟩
+    · exact ⟨ih1 (Or.inr hH), ih2 (Or.inr hH)⟩
+  | ser G1 G2 _ _ => trivial
 
-lemma intComp_empty (G : TwoTerm) : G.intComp ∅ = Fintype.card G.V - 2 := by
-  have hnr : ¬ (graphOf G.a G.b (∅ : Finset G.E)).Reachable G.s G.t := by
-    have h := G.empty_mem_diffSet
-    simpa [diffSet] using h
-  have h1 := comp_eq_intComp_add_two G ∅ hnr
-  have h2 := comp_empty G.a G.b
+lemma TTG.A_B_poly (F : TTG) (v : ℝ) :
+    (∃ P : Polynomial ℝ, ∀ q, P.eval q = F.A q v) ∧
+    (∃ Q : Polynomial ℝ, ∀ q, Q.eval q = F.B q v) := by
+  classical
+  constructor
+  · refine ⟨∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => F.conn S),
+      Polynomial.C (v ^ S.card) * Polynomial.X ^ (gComp F.a F.b S - 1), fun q => ?_⟩
+    simp [TTG.A, Polynomial.eval_finsetSum, mul_comm]
+  · refine ⟨∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S),
+      Polynomial.C (v ^ S.card) * Polynomial.X ^ (gComp F.a F.b S - 2), fun q => ?_⟩
+    simp [TTG.B, Polynomial.eval_finsetSum, mul_comm]
+
+lemma TTG.A_B_continuous (F : TTG) (v : ℝ) :
+    Continuous (fun q => F.A q v) ∧ Continuous (fun q => F.B q v) := by
+  rcases F.A_B_poly v with ⟨⟨P, hP⟩, ⟨Q, hQ⟩⟩
+  constructor
+  · have : (fun q => F.A q v) = fun q => P.eval q := funext fun q => (hP q).symm
+    rw [this]; exact P.continuous
+  · have : (fun q => F.B q v) = fun q => Q.eval q := funext fun q => (hQ q).symm
+    rw [this]; exact Q.continuous
+
+lemma TTG.A_B_continuous_v (F : TTG) (q : ℝ) :
+    Continuous (fun v => F.A q v) ∧ Continuous (fun v => F.B q v) := by
+  classical
+  constructor
+  · unfold TTG.A
+    exact continuous_finsetSum _ fun S _ => continuous_const.mul (continuous_pow S.card)
+  · unfold TTG.B
+    exact continuous_finsetSum _ fun S _ => continuous_const.mul (continuous_pow S.card)
+
+lemma tendsto_pow_div_pow_zero {d k : ℕ} (hdk : d < k) (c : ℝ) :
+    Filter.Tendsto (fun q : ℝ => q ^ d * c / q ^ k) Filter.atTop (nhds 0) := by
+  have heq : (fun q : ℝ => q ^ d * c / q ^ k) =ᶠ[Filter.atTop]
+      fun q : ℝ => c * (q ^ (k - d))⁻¹ := by
+    filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with q hq
+    have hqne : q ≠ 0 := ne_of_gt hq
+    have hpow : q ^ k = q ^ d * q ^ (k - d) := by rw [← pow_add, Nat.add_sub_of_le hdk.le]
+    rw [hpow]; field_simp [hqne]
+  rw [Filter.tendsto_congr' heq]
+  have hpos : 0 < k - d := Nat.sub_pos_of_lt hdk
+  have h1 : Filter.Tendsto (fun q : ℝ => (q ^ (k - d))⁻¹) Filter.atTop (nhds 0) :=
+    tendsto_inv_atTop_zero.comp (Filter.tendsto_pow_atTop (Nat.ne_of_gt hpos))
+  simpa using h1.const_mul c
+
+lemma TTG.gComp_lt_of_nonempty {F : TTG} (hL : F.Loopless) {S : Finset F.E} (hS : S.Nonempty) :
+    gComp F.a F.b S < Fintype.card F.V := by
+  rcases hS with ⟨e, he⟩
+  have hle : gComp F.a F.b S ≤ gComp F.a F.b {e} :=
+    gComp_anti F.a F.b (Finset.singleton_subset_iff.mpr he)
+  have h0 : gComp F.a F.b (∅ : Finset F.E) = Fintype.card F.V := gComp_empty F.a F.b
+  have hne : ¬ (edgeGraph F.a F.b (∅ : Finset F.E)).Reachable (F.a e) (F.b e) := by
+    intro hr
+    have he0 : edgeGraph F.a F.b (∅ : Finset F.E) = ⊥ := by ext u w; simp [edgeGraph]
+    rw [he0] at hr
+    exact hL e (SimpleGraph.reachable_bot.mp hr)
+  have hi := gComp_insert_eq F.a F.b (∅ : Finset F.E) e
+  have hins : insert e (∅ : Finset F.E) = {e} := by
+    ext x; simp only [Finset.mem_insert, Finset.notMem_empty, or_false, Finset.mem_singleton]
+  rw [hins, if_neg hne, h0] at hi
+  have hpos : 1 ≤ Fintype.card F.V := Fintype.card_pos_iff.mpr ⟨F.x⟩
   omega
 
-lemma comp_lt_card_of_nonempty {V E : Type*} [Fintype V] [DecidableEq E]
-    (a b : E → V) (hloop : ∀ i, a i ≠ b i) {A : Finset E} (hne : A.Nonempty) :
-    comp a b A < Fintype.card V := by
-  obtain ⟨i, hi⟩ := hne
-  have hsub : {i} ⊆ A := Finset.singleton_subset_iff.mpr hi
-  have hle := comp_le_of_subset a b hsub
-  have hnr : ¬ (graphOf a b (∅ : Finset E)).Reachable (a i) (b i) :=
-    fun hr => hloop i (eq_of_reachable_empty a b hr)
-  have hadd := comp_insert_add_one_of_not_reachable a b ∅ i hnr
-  have hins : insert i (∅ : Finset E) = {i} := rfl
-  rw [hins, comp_empty] at hadd
-  omega
-
-lemma intComp_lt_of_nonempty_diff {G : TwoTerm} (hloop : G.Loopless)
-    {A : Finset G.E} (hA : A ∈ G.diffSet) (hne : A.Nonempty) :
-    G.intComp A < Fintype.card G.V - 2 := by
-  have hnr : ¬ (graphOf G.a G.b A).Reachable G.s G.t := by simpa [diffSet] using hA
-  have h1 := comp_eq_intComp_add_two G A hnr
-  have h2 := comp_lt_card_of_nonempty G.a G.b hloop hne
-  omega
-
-lemma intComp_le_of_same (G : TwoTerm) {A : Finset G.E} (hA : A ∈ G.sameSet) :
-    G.intComp A ≤ Fintype.card G.V - 2 := by
-  have hr : (graphOf G.a G.b A).Reachable G.s G.t := by simpa [sameSet] using hA
-  have h1 := comp_eq_intComp_add_one G A hr
-  have hcard : comp G.a G.b A < Fintype.card G.V := by
-    let f : {x : G.V // x ≠ G.t} → (graphOf G.a G.b A).ConnectedComponent :=
-      fun x => (graphOf G.a G.b A).connectedComponentMk x.1
-    have hsurj : Function.Surjective f := by
-      intro c
-      induction c using SimpleGraph.ConnectedComponent.ind with
-      | _ x =>
-        by_cases hxt : x = G.t
-        · subst hxt
-          exact ⟨⟨G.s, G.hst⟩, SimpleGraph.ConnectedComponent.sound hr⟩
-        · exact ⟨⟨x, hxt⟩, rfl⟩
-    have hle : comp G.a G.b A ≤ Fintype.card {x : G.V // x ≠ G.t} := by
-      simpa [comp, Nat.card_eq_fintype_card] using Nat.card_le_card_of_surjective f hsurj
-    have hsub := card_sub_ne G.t
-    omega
-  omega
-
-lemma intComp_lt_of_same_noDirectEdge {G : TwoTerm} (hnd : G.NoDirectEdge)
-    {A : Finset G.E} (hA : A ∈ G.sameSet) :
-    G.intComp A < Fintype.card G.V - 2 := by
-  have hr : (graphOf G.a G.b A).Reachable G.s G.t := by simpa [sameSet] using hA
-  have hex : ∃ w : G.V, w ≠ G.s ∧ w ≠ G.t ∧ (graphOf G.a G.b A).Reachable G.s w := by
-    have hstep : ∀ {u v : G.V}, (graphOf G.a G.b A).Walk u v → u = G.s → v = G.t →
-        ∃ w : G.V, w ≠ G.s ∧ w ≠ G.t ∧ (graphOf G.a G.b A).Reachable G.s w := by
-      intro u v p hu hv
-      cases p with
-      | nil => exact False.elim (G.hst (hu.symm.trans hv))
-      | @cons _ w _ hadj _ =>
-        subst hu; subst hv
-        have hws : w ≠ G.s := hadj.ne.symm
-        have hwt : w ≠ G.t := by
-          intro hEq; subst hEq
-          rw [graphOf_adj] at hadj
-          rcases hadj with ⟨_, i, _, hpair⟩
-          exact hnd i hpair
-        exact ⟨w, hws, hwt, hadj.reachable⟩
-    rcases hr with ⟨p⟩
-    exact hstep p rfl rfl
-  obtain ⟨w, hws, hwt, hrw⟩ := hex
-  have h1 := comp_eq_intComp_add_one G A hr
-  let f : {x : G.V // x ≠ G.t ∧ x ≠ w} → (graphOf G.a G.b A).ConnectedComponent :=
-    fun x => (graphOf G.a G.b A).connectedComponentMk x.1
+lemma TTG.gComp_le_sub_two_of_conn {F : TTG} (hG : F.Good) {S : Finset F.E} (hconn : F.conn S) :
+    gComp F.a F.b S + 2 ≤ Fintype.card F.V := by
+  classical
+  have hnotadj : ¬ (edgeGraph F.a F.b S).Adj F.x F.y := by
+    intro hadj
+    rcases hadj.1 with ⟨e, _, heq⟩
+    exact hG.2 e heq.symm
+  have hwalk : ∀ {u v : F.V} (w : (edgeGraph F.a F.b S).Walk u v), u ≠ v →
+      ¬ (edgeGraph F.a F.b S).Adj u v →
+      ∃ z : F.V, z ≠ u ∧ z ≠ v ∧ (edgeGraph F.a F.b S).Reachable u z := by
+    intro u v w huv hna
+    cases w with
+    | nil => exact absurd rfl huv
+    | @cons _ p _ h12 w2 =>
+      cases w2 with
+      | nil => exact absurd h12 hna
+      | @cons _ _ _ _ _ =>
+        refine ⟨p, h12.ne.symm, ?_, h12.reachable⟩
+        intro heq; subst heq; exact hna h12
+  have hex : ∃ z : F.V, z ≠ F.x ∧ z ≠ F.y ∧ (edgeGraph F.a F.b S).Reachable F.x z := by
+    obtain ⟨w⟩ := hconn
+    exact hwalk w F.hxy hnotadj
+  rcases hex with ⟨z, hzx, hzy, hxz⟩
+  let G := edgeGraph F.a F.b S
+  let f : {v : F.V // v ≠ F.y ∧ v ≠ z} → G.ConnectedComponent :=
+    fun v => G.connectedComponentMk v.1
   have hsurj : Function.Surjective f := by
     intro c
     induction c using SimpleGraph.ConnectedComponent.ind with
-    | _ x =>
-      by_cases hxt : x = G.t
-      · subst hxt
-        exact ⟨⟨G.s, G.hst, hws.symm⟩, SimpleGraph.ConnectedComponent.sound hr⟩
-      · by_cases hxw : x = w
-        · subst hxw
-          exact ⟨⟨G.s, G.hst, hws.symm⟩, SimpleGraph.ConnectedComponent.sound hrw⟩
-        · exact ⟨⟨x, hxt, hxw⟩, rfl⟩
-  have hle : comp G.a G.b A ≤ Fintype.card {x : G.V // x ≠ G.t ∧ x ≠ w} := by
-    simpa [comp, Nat.card_eq_fintype_card] using Nat.card_le_card_of_surjective f hsurj
-  have hpair : Fintype.card {x : G.V // x = G.t ∨ x = w} = 2 := by
-    let e : Bool ≃ {x : G.V // x = G.t ∨ x = w} :=
-      { toFun := fun b => if b then ⟨G.t, Or.inl rfl⟩ else ⟨w, Or.inr rfl⟩
-        invFun := fun x => decide (x.1 = G.t)
-        left_inv := fun b => by cases b <;> simp [hwt]
-        right_inv := fun ⟨x, hx⟩ => by rcases hx with rfl | rfl <;> simp [hwt] }
-    rw [← Fintype.card_congr e, Fintype.card_bool]
-  have hcompl := Fintype.card_subtype_compl (fun x : G.V => x = G.t ∨ x = w)
-  have hle2 := Fintype.card_subtype_le (fun x : G.V => x = G.t ∨ x = w)
-  have hsub_eq : Fintype.card {x : G.V // x ≠ G.t ∧ x ≠ w} =
-      Fintype.card {x : G.V // ¬ (x = G.t ∨ x = w)} :=
-    Fintype.card_congr (Equiv.subtypeEquivRight (fun _ => not_or.symm))
+    | h v =>
+      by_cases hvy : v = F.y
+      · subst hvy
+        exact ⟨⟨F.x, F.hxy, hzx.symm⟩, SimpleGraph.ConnectedComponent.sound hconn⟩
+      · by_cases hvz : v = z
+        · subst hvz
+          exact ⟨⟨F.x, F.hxy, hzx.symm⟩, SimpleGraph.ConnectedComponent.sound hxz⟩
+        · exact ⟨⟨v, hvy, hvz⟩, rfl⟩
+  have hle := Fintype.card_le_of_surjective f hsurj
+  have hsub_eq : {v : F.V // v ≠ F.y ∧ v ≠ z} ≃ {v : F.V // v ∉ ({F.y, z} : Finset F.V)} :=
+    ⟨fun ⟨v, h1, h2⟩ => ⟨v, by simp [h1, h2]⟩,
+      fun ⟨v, h⟩ => ⟨v, by simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at h; exact h.1,
+        by simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at h; exact h.2⟩,
+      fun ⟨_, _, _⟩ => rfl, fun ⟨_, _⟩ => rfl⟩
+  rw [Fintype.card_congr hsub_eq, Fintype.card_subtype_compl, Fintype.card_coe,
+    Finset.card_pair hzy.symm] at hle
+  have h3 : 3 ≤ Fintype.card F.V := by
+    have hcard : ({F.x, F.y, z} : Finset F.V).card = 3 := by
+      rw [Finset.card_insert_of_notMem (by simp [F.hxy, hzx.symm]),
+        Finset.card_pair hzy.symm]
+    exact hcard ▸ Finset.card_le_univ _
+  change Nat.card G.ConnectedComponent + 2 ≤ Fintype.card F.V
+  rw [Nat.card_eq_fintype_card]
   omega
 
-lemma zDiffPoly_coeff_top {G : TwoTerm} (hloop : G.Loopless) (v : ℝ) :
-    (G.zDiffPoly v).coeff (Fintype.card G.V - 2) = 1 := by
-  unfold zDiffPoly
-  rw [Polynomial.finsetSum_coeff, Finset.sum_eq_single (∅ : Finset G.E)]
-  · rw [G.intComp_empty, Finset.card_empty, pow_zero, Polynomial.coeff_C_mul,
-      Polynomial.coeff_X_pow_self, mul_one]
-  · intro A hA hne
-    have hlt := intComp_lt_of_nonempty_diff hloop hA (Finset.nonempty_iff_ne_empty.mpr hne)
-    rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, if_neg (ne_of_gt hlt), mul_zero]
-  · intro hnot; exact False.elim (hnot G.empty_mem_diffSet)
+lemma TTG.tendsto_A_B (F : TTG) (hG : F.Good) (v : ℝ) :
+    Filter.Tendsto (fun q : ℝ => F.A q v / q ^ (Fintype.card F.V - 2)) Filter.atTop (nhds 0) ∧
+    Filter.Tendsto (fun q : ℝ => F.B q v / q ^ (Fintype.card F.V - 2)) Filter.atTop (nhds 1) := by
+  classical
+  set k := Fintype.card F.V - 2
+  have hV2 : 2 ≤ Fintype.card F.V := by
+    have hcard : ({F.x, F.y} : Finset F.V).card = 2 := Finset.card_pair F.hxy
+    exact hcard ▸ Finset.card_le_univ _
+  constructor
+  · have hsum : (fun q : ℝ => F.A q v / q ^ k) =
+        fun q => ∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => F.conn S),
+          q ^ (gComp F.a F.b S - 1) * v ^ S.card / q ^ k := by
+      ext q; unfold TTG.A; rw [Finset.sum_div]
+    rw [hsum]
+    have ht := tendsto_finsetSum ((Finset.univ : Finset F.E).powerset.filter (fun S => F.conn S)) fun S hS => by
+      have hconn : F.conn S := (Finset.mem_filter.mp hS).2
+      have hle := F.gComp_le_sub_two_of_conn hG hconn
+      have h1 := F.gComp_ge_one S
+      have hlt : gComp F.a F.b S - 1 < k := by omega
+      exact tendsto_pow_div_pow_zero hlt (v ^ S.card)
+    rwa [Finset.sum_const_zero] at ht
+  · have hempty_nc : ¬ F.conn (∅ : Finset F.E) := by
+      intro hr
+      have he0 : edgeGraph F.a F.b (∅ : Finset F.E) = ⊥ := by ext u w; simp [edgeGraph]
+      rw [TTG.conn, he0] at hr
+      exact F.hxy (SimpleGraph.reachable_bot.mp hr)
+    have hmem0 : (∅ : Finset F.E) ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S) :=
+      Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr (Finset.empty_subset _), hempty_nc⟩
+    have hsplit : (fun q : ℝ => F.B q v / q ^ k) =ᶠ[Filter.atTop]
+        fun q => 1 + ∑ S ∈ ((Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S)).erase ∅,
+          q ^ (gComp F.a F.b S - 2) * v ^ S.card / q ^ k := by
+      filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with q hq
+      unfold TTG.B
+      rw [← Finset.add_sum_erase _ _ hmem0, gComp_empty, Finset.card_empty, pow_zero, mul_one,
+        add_div, div_self (pow_ne_zero k (ne_of_gt hq)), Finset.sum_div]
+    rw [Filter.tendsto_congr' hsplit]
+    have hrest : Filter.Tendsto
+        (fun q : ℝ => ∑ S ∈ ((Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S)).erase ∅,
+          q ^ (gComp F.a F.b S - 2) * v ^ S.card / q ^ k) Filter.atTop (nhds 0) := by
+      have ht := tendsto_finsetSum (((Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S)).erase ∅) fun S hS => by
+        have hne : S ≠ ∅ := (Finset.mem_erase.mp hS).1
+        have hltV := F.gComp_lt_of_nonempty hG.1 (Finset.nonempty_iff_ne_empty.mpr hne)
+        have hnc : ¬ F.conn S := (Finset.mem_filter.mp (Finset.mem_erase.mp hS).2).2
+        have hge2 := F.gComp_ge_two hnc
+        have hlt : gComp F.a F.b S - 2 < k := by omega
+        exact tendsto_pow_div_pow_zero hlt (v ^ S.card)
+      rwa [Finset.sum_const_zero] at ht
+    simpa only [add_zero] using tendsto_const_nhds.add hrest
 
-lemma zDiffPoly_natDegree {G : TwoTerm} (hloop : G.Loopless) (v : ℝ) :
-    (G.zDiffPoly v).natDegree = Fintype.card G.V - 2 := by
-  apply le_antisymm
-  · refine Polynomial.natDegree_sum_le_of_forall_le _ _ ?_
-    intro A hA
-    have hle : G.intComp A ≤ Fintype.card G.V - 2 := by
-      by_cases hne : A = ∅
-      · subst hne; rw [G.intComp_empty]
-      · exact le_of_lt (intComp_lt_of_nonempty_diff hloop hA (Finset.nonempty_iff_ne_empty.mpr hne))
-    exact le_trans (Polynomial.natDegree_C_mul_X_pow_le _ _) hle
-  · apply Polynomial.le_natDegree_of_ne_zero
-    rw [zDiffPoly_coeff_top hloop v]
-    exact one_ne_zero
-
-lemma zSamePoly_coeff_top_of_noDirectEdge {G : TwoTerm} (hnd : G.NoDirectEdge) (v : ℝ) :
-    (G.zSamePoly v).coeff (Fintype.card G.V - 2) = 0 := by
-  unfold zSamePoly
-  rw [Polynomial.finsetSum_coeff]
-  refine Finset.sum_eq_zero ?_
-  intro A hA
-  have hlt := intComp_lt_of_same_noDirectEdge hnd hA
-  rw [Polynomial.coeff_C_mul, Polynomial.coeff_X_pow, if_neg (ne_of_gt hlt), mul_zero]
-
-lemma zSamePoly_natDegree_le (G : TwoTerm) (v : ℝ) :
-    (G.zSamePoly v).natDegree ≤ Fintype.card G.V - 2 := by
-  refine Polynomial.natDegree_sum_le_of_forall_le _ _ ?_
-  intro A hA
-  exact le_trans (Polynomial.natDegree_C_mul_X_pow_le _ _) (intComp_le_of_same G hA)
-
-/-! ### Parallel Engine -/
-
-lemma parallel_engine {q₀ v₀ ε : ℝ} (hε : 0 < ε) (hq0 : q₀ ≠ 0) (hq1 : q₀ ≠ 1) (_hv0 : v₀ ≠ 0)
-    (F : TwoTerm) (hloop : F.Loopless) (hnd : F.NoDirectEdge) (hzd : F.zDiff q₀ v₀ ≠ 0)
-    (hside : (1 < |1 + v₀| ∧ 0 < |1 + F.vEff q₀ v₀| ∧ |1 + F.vEff q₀ v₀| < 1) ∨
-             (0 < |1 + v₀| ∧ |1 + v₀| < 1 ∧ 1 < |1 + F.vEff q₀ v₀|))
-    (hsign : q₀ < 1 ∨ 1 + v₀ < 0 ∨ 1 + F.vEff q₀ v₀ < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q₀| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v₀ = 0 := by
-  -- Find a small interval [q₀ - δ, q₀ + δ] where all sign and size conditions persist
-  have hcont_zd : Continuous (fun q => F.zDiff q v₀) := F.continuous_zDiff_q v₀
-  have hcont_zs : Continuous (fun q => F.zSame q v₀) := F.continuous_zSame_q v₀
-  have hcont_vF : ContinuousAt (fun q => 1 + F.vEff q v₀) q₀ :=
-    continuousAt_const.add (hcont_zs.continuousAt.div hcont_zd.continuousAt hzd)
-  have hopen_q : ∀ᶠ q in nhds q₀,
-      |q - q₀| < ε ∧ q ≠ 0 ∧ q ≠ 1 ∧ (q₀ < 1 → q < 1) ∧ (1 < q₀ → 1 < q) ∧
-      F.zDiff q v₀ ≠ 0 ∧
-      ((1 + F.vEff q₀ v₀ < 0 → 1 + F.vEff q v₀ < 0) ∧ (0 < 1 + F.vEff q₀ v₀ → 0 < 1 + F.vEff q v₀)) ∧
-      ((1 < |1 + F.vEff q₀ v₀| → 1 < |1 + F.vEff q v₀|) ∧
-       (0 < |1 + F.vEff q₀ v₀| ∧ |1 + F.vEff q₀ v₀| < 1 →
-         0 < |1 + F.vEff q v₀| ∧ |1 + F.vEff q v₀| < 1)) := by
-    have h1 : ∀ᶠ q in nhds q₀, |q - q₀| < ε := Metric.ball_mem_nhds q₀ hε
-    have h2 : ∀ᶠ q in nhds q₀, q ≠ 0 := isOpen_ne.mem_nhds hq0
-    have h3 : ∀ᶠ q in nhds q₀, q ≠ 1 := isOpen_ne.mem_nhds hq1
-    have h4 : ∀ᶠ q in nhds q₀, q₀ < 1 → q < 1 := by
-      by_cases h : q₀ < 1
-      · exact Filter.Eventually.mono (isOpen_Iio.mem_nhds (show q₀ ∈ Set.Iio 1 from h)) (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h5 : ∀ᶠ q in nhds q₀, 1 < q₀ → 1 < q := by
-      by_cases h : 1 < q₀
-      · exact Filter.Eventually.mono (isOpen_Ioi.mem_nhds (show q₀ ∈ Set.Ioi 1 from h)) (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h6 : ∀ᶠ q in nhds q₀, F.zDiff q v₀ ≠ 0 := hcont_zd.continuousAt.eventually_ne hzd
-    have h7 : ∀ᶠ q in nhds q₀, 1 + F.vEff q₀ v₀ < 0 → 1 + F.vEff q v₀ < 0 := by
-      by_cases h : 1 + F.vEff q₀ v₀ < 0
-      · exact (hcont_vF.eventually (isOpen_Iio.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h8 : ∀ᶠ q in nhds q₀, 0 < 1 + F.vEff q₀ v₀ → 0 < 1 + F.vEff q v₀ := by
-      by_cases h : 0 < 1 + F.vEff q₀ v₀
-      · exact (hcont_vF.eventually (isOpen_Ioi.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h9 : ∀ᶠ q in nhds q₀, 1 < |1 + F.vEff q₀ v₀| → 1 < |1 + F.vEff q v₀| := by
-      by_cases h : 1 < |1 + F.vEff q₀ v₀|
-      · exact ((continuous_abs.continuousAt.comp hcont_vF).eventually (isOpen_Ioi.mem_nhds h)).mono
-          (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h10 : ∀ᶠ q in nhds q₀, 0 < |1 + F.vEff q₀ v₀| ∧ |1 + F.vEff q₀ v₀| < 1 →
-        0 < |1 + F.vEff q v₀| ∧ |1 + F.vEff q v₀| < 1 := by
-      by_cases h : 0 < |1 + F.vEff q₀ v₀| ∧ |1 + F.vEff q₀ v₀| < 1
-      · exact ((continuous_abs.continuousAt.comp hcont_vF).eventually
-          (isOpen_Ioo.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    filter_upwards [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10] with q p1 p2 p3 p4 p5 p6 p7 p8 p9 p10
-    exact ⟨p1, p2, p3, p4, p5, p6, ⟨p7, p8⟩, ⟨p9, p10⟩⟩
-  rw [Metric.eventually_nhds_iff] at hopen_q
-  obtain ⟨δ₀, hδ₀, hball⟩ := hopen_q
-  let δ := δ₀ / 2
-  have hδ : 0 < δ := half_pos hδ₀
-  have hsub : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), dist q q₀ < δ₀ := by
-    intro q ⟨h1, h2⟩
-    dsimp only [δ] at h1 h2
-    rw [Real.dist_eq, abs_lt]
-    constructor <;> linarith
-  -- Non-constancy of F.vEff on [q₀ - δ, q₀ + δ]
-  have hnot_const : ∃ q₂ ∈ Set.Icc (q₀ - δ) (q₀ + δ), F.vEff q₂ v₀ ≠ F.vEff q₀ v₀ := by
-    by_contra hall
-    push Not at hall
-    let P : Polynomial ℝ := F.zSamePoly v₀ - Polynomial.C (F.vEff q₀ v₀) * F.zDiffPoly v₀
-    have hzero : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), P.eval q = 0 := by
-      intro q hq
-      have hzd_q := (hball (hsub q hq)).2.2.2.2.2.1
-      have heq := hall q hq
-      simp only [P, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_C,
-        eval_zSamePoly, eval_zDiffPoly]
-      have hdiv : F.zSame q v₀ = F.vEff q₀ v₀ * F.zDiff q v₀ :=
-        (div_eq_iff hzd_q).mp heq
-      linarith
-    have hP0 : P = 0 := by
-      by_contra hne
-      have hinf : (Set.Icc (q₀ - δ) (q₀ + δ)).Infinite := Set.Icc_infinite (by linarith)
-      have hsub_roots : Set.Icc (q₀ - δ) (q₀ + δ) ⊆ {q | P.eval q = 0} := hzero
-      have hfin : {q | P.eval q = 0}.Finite := by
-        refine (P.roots.toFinset.finite_toSet).subset ?_
-        intro q hq
-        have hq' : P.eval q = 0 := hq
-        simp [Polynomial.mem_roots hne, hq']
-      exact hinf (hfin.subset hsub_roots)
-    have hcoeff : P.coeff (Fintype.card F.V - 2) = -F.vEff q₀ v₀ := by
-      simp [P, zSamePoly_coeff_top_of_noDirectEdge hnd v₀, zDiffPoly_coeff_top hloop v₀]
-    rw [hP0, Polynomial.coeff_zero] at hcoeff
-    have hvF0 : F.vEff q₀ v₀ = 0 := by linarith
-    rcases hside with ⟨_, _, hlt⟩ | ⟨_, _, hgt⟩
-    · rw [hvF0] at hlt; norm_num at hlt
-    · rw [hvF0] at hgt; norm_num at hgt
-  obtain ⟨q_alt, hq_alt_mem, hq_alt_ne⟩ := hnot_const
-  -- Pick ordered endpoints a₁ < a₂ in [q₀ - δ, q₀ + δ] with F.vEff a₁ v₀ ≠ F.vEff a₂ v₀
-  have hord : ∃ a₁ a₂ : ℝ, a₁ < a₂ ∧
-      Set.Icc a₁ a₂ ⊆ Set.Icc (q₀ - δ) (q₀ + δ) ∧
-      F.vEff a₁ v₀ ≠ F.vEff a₂ v₀ := by
-    have hq0_mem : q₀ ∈ Set.Icc (q₀ - δ) (q₀ + δ) := ⟨by linarith, by linarith⟩
-    rcases lt_or_gt_of_ne (show q_alt ≠ q₀ from fun h => hq_alt_ne (h ▸ rfl)) with hlt | hgt
-    · exact ⟨q_alt, q₀, hlt, Set.Icc_subset_Icc hq_alt_mem.1 hq0_mem.2, hq_alt_ne⟩
-    · exact ⟨q₀, q_alt, hgt, Set.Icc_subset_Icc hq0_mem.1 hq_alt_mem.2, hq_alt_ne.symm⟩
-  obtain ⟨a₁, a₂, ha_lt, ha_sub, ha_ne⟩ := hord
-  have hmem_ball : ∀ q ∈ Set.Icc a₁ a₂, dist q q₀ < δ₀ := fun q hq => hsub q (ha_sub hq)
-  have hcont_xF : ContinuousOn (fun q => 1 + F.vEff q v₀) (Set.Icc a₁ a₂) :=
-    continuousOn_const.add (hcont_zs.continuousOn.div hcont_zd.continuousOn
-      (fun q hq => (hball (hmem_ball q hq)).2.2.2.2.2.1))
-  have hcont_c : ContinuousOn (fun q => |1 - q|) (Set.Icc a₁ a₂) :=
-    continuous_abs.comp_continuousOn (continuousOn_const.sub continuousOn_id)
-  have hc_pos : ∀ q ∈ Set.Icc a₁ a₂, 0 < |1 - q| := by
+lemma TTG.not_const_ratio {F : TTG} (hG : F.Good) (v : ℝ) {a b C : ℝ} (hab : a < b) (hC : C ≠ 0) :
+    ∃ q ∈ Set.Icc a b, F.A q v ≠ C * F.B q v := by
+  by_contra h
+  push Not at h
+  rcases F.A_B_poly v with ⟨⟨P, hP⟩, ⟨Q, hQ⟩⟩
+  let R : Polynomial ℝ := P - Polynomial.C C * Q
+  have hroots : ∀ q ∈ Set.Icc a b, R.IsRoot q := by
     intro q hq
-    have hne1 := (hball (hmem_ball q hq)).2.2.1
-    exact abs_pos.mpr (sub_ne_zero.mpr hne1.symm)
-  -- Since 1 + F.vEff has constant nonzero sign on [a₁, a₂], |1 + F.vEff a₁| ≠ |1 + F.vEff a₂|
-  have habs_ne : |1 + F.vEff a₁ v₀| ≠ |1 + F.vEff a₂ v₀| := by
-    have hne0 : 1 + F.vEff q₀ v₀ ≠ 0 := by
-      rcases hside with ⟨_, hpos, _⟩ | ⟨_, _, hgt⟩
-      · exact abs_pos.mp hpos
-      · exact abs_pos.mp (lt_trans zero_lt_one hgt)
-    have h1m : a₁ ∈ Set.Icc a₁ a₂ := ⟨le_refl _, le_of_lt ha_lt⟩
-    have h2m : a₂ ∈ Set.Icc a₁ a₂ := ⟨le_of_lt ha_lt, le_refl _⟩
-    rcases lt_or_gt_of_ne hne0 with hneg | hpos
-    · have s1 := (hball (hmem_ball a₁ h1m)).2.2.2.2.2.2.1.1 hneg
-      have s2 := (hball (hmem_ball a₂ h2m)).2.2.2.2.2.2.1.1 hneg
-      rw [abs_of_neg s1, abs_of_neg s2]
-      intro h; exact ha_ne (by linarith)
-    · have s1 := (hball (hmem_ball a₁ h1m)).2.2.2.2.2.2.1.2 hpos
-      have s2 := (hball (hmem_ball a₂ h2m)).2.2.2.2.2.2.1.2 hpos
-      rw [abs_of_pos s1, abs_of_pos s2]
-      intro h; exact ha_ne (by linarith)
-  -- Choose parities (pe, pF) so that (1 + v₀)^se * (1 + F.vEff q' v₀)^sF has the sign of (1 - q')
-  have hbuild : ∀ (se sF : ℕ) (q' : ℝ),
-      1 ≤ se → 1 ≤ sF → q' ∈ Set.Icc a₁ a₂ →
-      (1 + v₀) ^ se * (1 + F.vEff q' v₀) ^ sF = 1 - q' →
-      ∃ (n m : ℕ) (a b : Fin m → Fin n) (q'' : ℝ),
-        |q'' - q₀| < ε ∧ q'' ≠ 0 ∧ randomCluster a b q'' v₀ = 0 := by
-    intro se sF q' hse hsF hq' heq
-    let G := parallel (parPow singleEdge (se - 1)) (parPow F (sF - 1))
-    have hzd_q := (hball (hmem_ball q' hq')).2.2.2.2.2.1
-    have hopen : rc G.a G.b q' v₀ = 0 := by
-      rw [rc_open]
-      have h1 : G.zDiff q' v₀ = (F.zDiff q' v₀) ^ sF := by
-        simp only [G, parallel_zDiff, parPow_zDiff, singleEdge_zDiff, one_pow, one_mul,
-          Nat.sub_add_cancel hsF]
-      have h2 : G.zSame q' v₀ + G.zDiff q' v₀ =
-          (1 + v₀) ^ se * (F.zSame q' v₀ + F.zDiff q' v₀) ^ sF := by
-        simp only [G, parallel_zSame_add_zDiff, parPow_zSame_add_zDiff, singleEdge_zSame,
-          singleEdge_zDiff, Nat.sub_add_cancel hse, Nat.sub_add_cancel hsF]
-        ring
-      have h3 : F.zSame q' v₀ + F.zDiff q' v₀ = F.zDiff q' v₀ * (1 + F.vEff q' v₀) := by
-        unfold vEff; field_simp [hzd_q]; ring
-      have h4 : G.zSame q' v₀ + q' * G.zDiff q' v₀ =
-          (F.zDiff q' v₀) ^ sF * ((1 + v₀) ^ se * (1 + F.vEff q' v₀) ^ sF + (q' - 1)) := by
-        rw [h3, mul_pow] at h2
-        have : G.zSame q' v₀ = (1 + v₀) ^ se * (F.zDiff q' v₀ ^ sF * (1 + F.vEff q' v₀) ^ sF) -
-            G.zDiff q' v₀ := by linarith
-        rw [this, h1]; ring
-      rw [h4, heq]; ring
-    obtain ⟨n, m, a, b, hab⟩ := rc_exists_fin G.a G.b q' v₀
-    refine ⟨n, m, a, b, q', (hball (hmem_ball q' hq')).1, (hball (hmem_ball q' hq')).2.1, ?_⟩
-    rw [hab, hopen]
-  -- Choose parities pe, pF:
-  -- If q₀ < 1: (false, false) (both even -> positive = 1 - q')
-  -- If 1 < q₀ and 1 + v₀ < 0: (true, false) (se odd, sF even -> negative = 1 - q')
-  -- If 1 < q₀ and ¬(1 + v₀ < 0), then 1 + F.vEff q₀ v₀ < 0: (false, true)
-  let pe : Bool := decide (1 < q₀ ∧ 1 + v₀ < 0)
-  let pF : Bool := decide (1 < q₀ ∧ ¬ (1 + v₀ < 0))
-  have hsign_prod : ∀ (se sF : ℕ) (q' : ℝ), q' ∈ Set.Icc a₁ a₂ →
-      (se % 2 = if pe then 1 else 0) →
-      (sF % 2 = if pF then 1 else 0) →
-      |1 + v₀| ^ se * |1 + F.vEff q' v₀| ^ sF = |1 - q'| →
-      (1 + v₀) ^ se * (1 + F.vEff q' v₀) ^ sF = 1 - q' := by
-    intro se sF q' hq' hpe hpF hmag
-    have hpow_even : ∀ (x : ℝ) (k : ℕ), k % 2 = 0 → x ^ k = |x| ^ k := by
-      intro x k hk
-      obtain ⟨m, rfl⟩ := Nat.dvd_of_mod_eq_zero hk
-      rw [pow_mul, pow_mul, sq_abs]
-    have hpow_odd_neg : ∀ (x : ℝ) (k : ℕ), k % 2 = 1 → x < 0 → x ^ k = -(|x| ^ k) := by
-      intro x k hk hx
-      rw [abs_of_neg hx, neg_pow]
-      have hneg1 : (-1 : ℝ) ^ k = -1 := by
-        obtain ⟨m, rfl⟩ : ∃ m, k = 2 * m + 1 := ⟨k / 2, by omega⟩
-        rw [pow_succ, pow_mul]; norm_num
-      rw [hneg1]; ring
-    by_cases hlt1 : q₀ < 1
-    · have hq'1 : q' < 1 := (hball (hmem_ball q' hq')).2.2.2.1 hlt1
-      have hpe0 : se % 2 = 0 := by simp [pe, not_lt.mpr (le_of_lt hlt1)] at hpe; exact hpe
-      have hpF0 : sF % 2 = 0 := by simp [pF, not_lt.mpr (le_of_lt hlt1)] at hpF; exact hpF
-      rw [hpow_even _ _ hpe0, hpow_even _ _ hpF0, hmag, abs_of_pos (sub_pos.mpr hq'1)]
-    · have hgt1 : 1 < q₀ := lt_of_le_of_ne (not_lt.mp hlt1) hq1.symm
-      have hq'1 : 1 < q' := (hball (hmem_ball q' hq')).2.2.2.2.1 hgt1
-      by_cases hve : 1 + v₀ < 0
-      · have hpe1 : se % 2 = 1 := by simp [pe, hgt1, hve] at hpe; exact hpe
-        have hpF0 : sF % 2 = 0 := by simp [pF, hve] at hpF; exact hpF
-        rw [hpow_odd_neg _ _ hpe1 hve, hpow_even _ _ hpF0, neg_mul, hmag,
-          abs_of_neg (sub_neg.mpr hq'1), neg_neg]
-      · have hvF_neg : 1 + F.vEff q₀ v₀ < 0 := by
-          rcases hsign with h | h | h
-          · exact absurd h hlt1
-          · exact absurd h hve
-          · exact h
-        have hvF_q : 1 + F.vEff q' v₀ < 0 := (hball (hmem_ball q' hq')).2.2.2.2.2.2.1.1 hvF_neg
-        have hpe0 : se % 2 = 0 := by simp [pe, hve] at hpe; exact hpe
-        have hpF1 : sF % 2 = 1 := by simp [pF, hgt1, hve] at hpF; exact hpF
-        rw [hpow_even _ _ hpe0, hpow_odd_neg _ _ hpF1 hvF_q, mul_neg, hmag,
-          abs_of_neg (sub_neg.mpr hq'1), neg_neg]
-  rcases hside with ⟨he_gt, hF_pos, hF_lt⟩ | ⟨he_pos, he_lt, hF_gt⟩
-  · -- a(q) = |1 + v₀| (const > 1), b(q) = |1 + F.vEff q v₀| (in (0, 1))
-    have hratio : Real.log |1 + v₀| / (-Real.log |1 + F.vEff a₁ v₀|) ≠
-        Real.log |1 + v₀| / (-Real.log |1 + F.vEff a₂ v₀|) := by
-      intro heq
-      have hla : Real.log |1 + v₀| ≠ 0 := ne_of_gt (Real.log_pos he_gt)
-      have hb1 : 0 < |1 + F.vEff a₁ v₀| ∧ |1 + F.vEff a₁ v₀| < 1 :=
-        (hball (hmem_ball a₁ ⟨le_refl _, le_of_lt ha_lt⟩)).2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩
-      have hb2 : 0 < |1 + F.vEff a₂ v₀| ∧ |1 + F.vEff a₂ v₀| < 1 :=
-        (hball (hmem_ball a₂ ⟨le_of_lt ha_lt, le_refl _⟩)).2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩
-      have hlb1 : -Real.log |1 + F.vEff a₁ v₀| ≠ 0 :=
-        ne_of_gt (neg_pos.mpr (Real.log_neg hb1.1 hb1.2))
-      have hlb2 : -Real.log |1 + F.vEff a₂ v₀| ≠ 0 :=
-        ne_of_gt (neg_pos.mpr (Real.log_neg hb2.1 hb2.2))
-      have hlog_eq : Real.log |1 + F.vEff a₁ v₀| = Real.log |1 + F.vEff a₂ v₀| := by
-        have := (div_eq_div_iff hlb1 hlb2).mp heq
-        have hmul := mul_left_cancel₀ hla (by linarith : Real.log |1 + v₀| * (-Real.log |1 + F.vEff a₂ v₀|) =
-          Real.log |1 + v₀| * (-Real.log |1 + F.vEff a₁ v₀|))
-        linarith
-      exact habs_ne ((Real.log_injOn_pos hb1.1 hb2.1) hlog_eq)
-    obtain ⟨se, sF, q', hse, hsF, hpe, hpF, hq', hmag⟩ :=
-      exists_zero_of_ratio_ne ha_lt continuousOn_const (continuous_abs.comp_continuousOn hcont_xF)
-        hcont_c (fun _ _ => he_gt)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩).1)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩).2)
-        hc_pos hratio pe pF
-    exact hbuild se sF q' hse hsF hq' (hsign_prod se sF q' hq' hpe hpF hmag)
-  · -- a(q) = |1 + F.vEff q v₀| (> 1), b(q) = |1 + v₀| (const in (0, 1))
-    have hratio : Real.log |1 + F.vEff a₁ v₀| / (-Real.log |1 + v₀|) ≠
-        Real.log |1 + F.vEff a₂ v₀| / (-Real.log |1 + v₀|) := by
-      intro heq
-      have hlb : -Real.log |1 + v₀| ≠ 0 := ne_of_gt (neg_pos.mpr (Real.log_neg he_pos he_lt))
-      have hlog_eq : Real.log |1 + F.vEff a₁ v₀| = Real.log |1 + F.vEff a₂ v₀| :=
-        (div_left_inj' hlb).mp heq
-      have ha1 : 0 < |1 + F.vEff a₁ v₀| :=
-        lt_trans zero_lt_one ((hball (hmem_ball a₁ ⟨le_refl _, le_of_lt ha_lt⟩)).2.2.2.2.2.2.2.1 hF_gt)
-      have ha2 : 0 < |1 + F.vEff a₂ v₀| :=
-        lt_trans zero_lt_one ((hball (hmem_ball a₂ ⟨le_of_lt ha_lt, le_refl _⟩)).2.2.2.2.2.2.2.1 hF_gt)
-      exact habs_ne ((Real.log_injOn_pos ha1 ha2) hlog_eq)
-    obtain ⟨sF, se, q', hsF, hse, hpF, hpe, hq', hmag⟩ :=
-      exists_zero_of_ratio_ne ha_lt (continuous_abs.comp_continuousOn hcont_xF) continuousOn_const
-        hcont_c (fun q hq => (hball (hmem_ball q hq)).2.2.2.2.2.2.2.1 hF_gt)
-        (fun _ _ => he_pos) (fun _ _ => he_lt) hc_pos hratio pF pe
-    rw [mul_comm] at hmag
-    exact hbuild se sF q' hse hsF hq' (hsign_prod se sF q' hq' hpe hpF hmag)
-
-/-! ### Series Engine -/
-
-lemma poly_deriv_sub_coeff_top {P Q : Polynomial ℝ} (_hP : P ≠ 0) (_hQ : Q ≠ 0) :
-    (Polynomial.derivative P * Q - P * Polynomial.derivative Q).coeff (P.natDegree + Q.natDegree - 1) =
-      ((P.natDegree : ℝ) - (Q.natDegree : ℝ)) * P.leadingCoeff * Q.leadingCoeff := by
-  by_cases hpd : P.natDegree + Q.natDegree = 0
-  · have hP0 : P.natDegree = 0 := by omega
-    have hQ0 : Q.natDegree = 0 := by omega
-    rw [Polynomial.eq_C_of_natDegree_eq_zero hP0, Polynomial.eq_C_of_natDegree_eq_zero hQ0]
-    simp
-  · have hcoeff_mul_deriv : ∀ A B : Polynomial ℝ,
-        (Polynomial.derivative A * B).coeff (A.natDegree + B.natDegree - 1) =
-          (A.natDegree : ℝ) * A.leadingCoeff * B.leadingCoeff := by
-      intro A B
-      by_cases hA : A.natDegree = 0
-      · rw [Polynomial.eq_C_of_natDegree_eq_zero hA]; simp
-      · have hsum : A.natDegree + B.natDegree - 1 = (A.natDegree - 1) + B.natDegree := by omega
-        rw [hsum, Polynomial.coeff_mul]
-        rw [Finset.sum_eq_single (A.natDegree - 1, B.natDegree)]
-        · rw [Polynomial.coeff_derivative, Nat.sub_add_cancel (by omega : 1 ≤ A.natDegree),
-            Polynomial.leadingCoeff, Polynomial.leadingCoeff]
-          have hcast : ((A.natDegree - 1 : ℕ) : ℝ) + 1 = (A.natDegree : ℝ) := by
-            exact_mod_cast Nat.sub_add_cancel (by omega : 1 ≤ A.natDegree)
-          calc
-            A.coeff A.natDegree * (((A.natDegree - 1 : ℕ) : ℝ) + 1) * B.coeff B.natDegree
-              = A.coeff A.natDegree * (A.natDegree : ℝ) * B.coeff B.natDegree := by rw [hcast]
-            _ = (A.natDegree : ℝ) * A.coeff A.natDegree * B.coeff B.natDegree := by ring
-        · rintro ⟨i, j⟩ hij hne
-          rw [Finset.HasAntidiagonal.mem_antidiagonal] at hij
-          by_cases hi : A.natDegree - 1 < i
-          · have hgt : A.natDegree < i + 1 := by omega
-            rw [Polynomial.coeff_derivative, Polynomial.coeff_eq_zero_of_natDegree_lt hgt,
-              zero_mul, zero_mul]
-          · have hj : B.natDegree < j := by
-              by_contra hle; push Not at hle
-              exact hne (Prod.ext (by omega) (by omega))
-            rw [Polynomial.coeff_eq_zero_of_natDegree_lt hj, mul_zero]
-        · intro hnot
-          exact False.elim (hnot (Finset.HasAntidiagonal.mem_antidiagonal.mpr rfl))
-    rw [Polynomial.coeff_sub, hcoeff_mul_deriv P Q,
-      show P.natDegree + Q.natDegree - 1 = Q.natDegree + P.natDegree - 1 by omega,
-      mul_comm P (Polynomial.derivative Q), hcoeff_mul_deriv Q P]
-    ring
-
-lemma series_ratio_not_const {q₀ v₀ δ : ℝ} (hδ : 0 < δ) (hv0 : v₀ ≠ 0)
-    (F : TwoTerm) (hloop : F.Loopless) (hzs : F.zSame q₀ v₀ ≠ 0)
-    (hy_ne : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ),
-      1 + q / v₀ ≠ 0 ∧ F.zSame q v₀ ≠ 0 ∧ F.zSame q v₀ + q * F.zDiff q v₀ ≠ 0)
-    (hside : (1 < |1 + q₀ / v₀| ∧ 0 < |F.yEff q₀ v₀| ∧ |F.yEff q₀ v₀| < 1) ∨
-             (0 < |1 + q₀ / v₀| ∧ |1 + q₀ / v₀| < 1 ∧ 1 < |F.yEff q₀ v₀|)) :
-    ∃ q₂ ∈ Set.Icc (q₀ - δ) (q₀ + δ),
-      Real.log |1 + q₂ / v₀| / Real.log |F.yEff q₂ v₀| ≠
-      Real.log |1 + q₀ / v₀| / Real.log |F.yEff q₀ v₀| := by
-  by_contra hall
-  push Not at hall
-  let C : ℝ := Real.log |1 + q₀ / v₀| / Real.log |F.yEff q₀ v₀|
-  have hC_neg : C < 0 := by
-    rcases hside with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
-    · exact div_neg_of_pos_of_neg (Real.log_pos h1) (Real.log_neg h2 h3)
-    · exact div_neg_of_neg_of_pos (Real.log_neg h1 h2) (Real.log_pos h3)
-  let P : Polynomial ℝ := F.zSamePoly v₀ + Polynomial.X * F.zDiffPoly v₀
-  let Q : Polynomial ℝ := F.zSamePoly v₀
-  let α : ℝ := 1 / v₀
-  have hα : α ≠ 0 := one_div_ne_zero hv0
-  have hPQ_eval : ∀ q, P.eval q = F.zSame q v₀ + q * F.zDiff q v₀ ∧ Q.eval q = F.zSame q v₀ := by
-    intro q
-    simp [P, Q, eval_zSamePoly, eval_zDiffPoly]
-  -- On (q₀ - δ, q₀ + δ), log |1 + α q| - C * (log |P(q)| - log |Q(q)|) = 0
-  have hident : ∀ q ∈ Set.Ioo (q₀ - δ) (q₀ + δ),
-      Real.log |1 + α * q| - C * (Real.log |P.eval q| - Real.log |Q.eval q|) = 0 := by
-    intro q hq
-    have hq_cc : q ∈ Set.Icc (q₀ - δ) (q₀ + δ) := Set.Ioo_subset_Icc_self hq
-    have heq := hall q hq_cc
-    have hhy := hy_ne q hq_cc
-    have hy_eq : |F.yEff q v₀| = |P.eval q| / |Q.eval q| := by
-      rw [yEff, abs_div, (hPQ_eval q).1, (hPQ_eval q).2]
-    have hlog_y : Real.log |F.yEff q v₀| = Real.log |P.eval q| - Real.log |Q.eval q| := by
-      rw [hy_eq, Real.log_div (abs_ne_zero.mpr ((hPQ_eval q).1.symm ▸ hhy.2.2))
-        (abs_ne_zero.mpr ((hPQ_eval q).2.symm ▸ hhy.2.1))]
-    have h1q : 1 + α * q = 1 + q / v₀ := by dsimp [α]; ring
-    by_cases hly0 : Real.log |F.yEff q v₀| = 0
-    · exfalso
-      rw [hly0, div_zero] at heq
-      linarith
-    · rw [h1q, ← hlog_y]
-      have := (div_eq_iff hly0).mp heq
-      linarith
-  -- Differentiate on (q₀ - δ, q₀ + δ) to get polynomial identity
-  have hderiv : ∀ q ∈ Set.Ioo (q₀ - δ) (q₀ + δ),
-      α / (1 + α * q) - C * ((Polynomial.derivative P).eval q / P.eval q -
-        (Polynomial.derivative Q).eval q / Q.eval q) = 0 := by
-    intro q hq
-    have hq_cc : q ∈ Set.Icc (q₀ - δ) (q₀ + δ) := Set.Ioo_subset_Icc_self hq
-    have hhy := hy_ne q hq_cc
-    have h1q : 1 + α * q ≠ 0 := by
-      have : 1 + α * q = 1 + q / v₀ := by dsimp [α]; ring
-      rw [this]; exact hhy.1
-    have hPq : P.eval q ≠ 0 := (hPQ_eval q).1.symm ▸ hhy.2.2
-    have hQq : Q.eval q ≠ 0 := (hPQ_eval q).2.symm ▸ hhy.2.1
-    have hd1 : HasDerivAt (fun x => Real.log |1 + α * x|) (α / (1 + α * q)) q := by
-      have hd_lin : HasDerivAt (fun x => 1 + α * x) α q := by
-        simpa [add_comm, mul_one] using ((hasDerivAt_id q).const_mul α).add_const (1 : ℝ)
-      have := hd_lin.log h1q
-      simpa [Real.log_abs] using this
-    have hdP : HasDerivAt (fun x => Real.log |P.eval x|) ((Polynomial.derivative P).eval q / P.eval q) q := by
-      have := (P.hasDerivAt q).log hPq
-      simpa [Real.log_abs] using this
-    have hdQ : HasDerivAt (fun x => Real.log |Q.eval x|) ((Polynomial.derivative Q).eval q / Q.eval q) q := by
-      have := (Q.hasDerivAt q).log hQq
-      simpa [Real.log_abs] using this
-    have hd_all := hd1.sub ((hdP.sub hdQ).const_mul C)
-    have hconst : (fun x => Real.log |1 + α * x| - C * (Real.log |P.eval x| - Real.log |Q.eval x|)) =ᶠ[nhds q]
-        fun _ => (0 : ℝ) :=
-      Filter.eventuallyEq_iff_exists_mem.mpr ⟨Set.Ioo (q₀ - δ) (q₀ + δ), isOpen_Ioo.mem_nhds hq, hident⟩
-    have hd0 : HasDerivAt (fun x => Real.log |1 + α * x| - C * (Real.log |P.eval x| - Real.log |Q.eval x|)) 0 q :=
-      (hasDerivAt_const q (0 : ℝ)).congr_of_eventuallyEq hconst
-    exact hd_all.unique hd0
-  -- Clear denominators into a polynomial R that vanishes on (q₀ - δ, q₀ + δ)
-  let R : Polynomial ℝ :=
-    Polynomial.C α * P * Q -
-      Polynomial.C C * (1 + Polynomial.C α * Polynomial.X) *
-        (Polynomial.derivative P * Q - P * Polynomial.derivative Q)
-  have hR_eval : ∀ q ∈ Set.Ioo (q₀ - δ) (q₀ + δ), R.eval q = 0 := by
-    intro q hq
-    have hq_cc : q ∈ Set.Icc (q₀ - δ) (q₀ + δ) := Set.Ioo_subset_Icc_self hq
-    have hhy := hy_ne q hq_cc
-    have h1q : 1 + α * q ≠ 0 := by
-      have : 1 + α * q = 1 + q / v₀ := by dsimp [α]; ring
-      rw [this]; exact hhy.1
-    have hPq : P.eval q ≠ 0 := (hPQ_eval q).1.symm ▸ hhy.2.2
-    have hQq : Q.eval q ≠ 0 := (hPQ_eval q).2.symm ▸ hhy.2.1
-    have hd := hderiv q hq
-    simp only [R, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_add,
-      Polynomial.eval_one, Polynomial.eval_C, Polynomial.eval_X]
-    field_simp [h1q, hPq, hQq] at hd
+    simp only [R, Polynomial.IsRoot, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_C,
+      hP, hQ, h q hq, sub_self]
+  have hinf : {q : ℝ | R.IsRoot q}.Infinite :=
+    (Set.Icc_infinite hab).mono fun q hq => hroots q hq
+  have hR0 : R = 0 := Polynomial.eq_zero_of_infinite_isRoot R hinf
+  have hall : ∀ q : ℝ, F.A q v = C * F.B q v := fun q => by
+    have h0 : R.eval q = 0 := by rw [hR0, Polynomial.eval_zero]
+    simp only [R, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_C, hP, hQ] at h0
     linarith
-  have hR0 : R = 0 := by
-    by_contra hne
-    have hinf : (Set.Ioo (q₀ - δ) (q₀ + δ)).Infinite := Set.Ioo_infinite (by linarith)
-    have hfin : {q | R.eval q = 0}.Finite := by
-      refine (R.roots.toFinset.finite_toSet).subset ?_
+  have ⟨hA, hB⟩ := F.tendsto_A_B hG v
+  have hAC : Filter.Tendsto (fun q : ℝ => F.A q v / q ^ (Fintype.card F.V - 2)) Filter.atTop (nhds C) := by
+    have heq : (fun q : ℝ => F.A q v / q ^ (Fintype.card F.V - 2)) =
+        fun q => C * (F.B q v / q ^ (Fintype.card F.V - 2)) := by
+      ext q; rw [hall q, mul_div_assoc]
+    rw [heq]
+    simpa only [mul_one] using hB.const_mul C
+  exact hC (tendsto_nhds_unique hAC hA)
+
+/-! ### Thomassen root-finding for a dipole paired with a Good TTG -/
+
+lemma thomassen_ivt {a b : ℝ} (hab : a < b) {uD : ℝ} (huD0 : uD ≠ 0) (huD1 : |uD| ≠ 1)
+    {uF c : ℝ → ℝ}
+    (huF_cont : ContinuousOn uF (Set.Icc a b))
+    (hc_cont : ContinuousOn c (Set.Icc a b))
+    (huF_sign : ∀ q ∈ Set.Icc a b, uD * uF q < 0)
+    (hc_pos : ∀ q ∈ Set.Icc a b, c q ≠ 0)
+    (hmag : (1 < |uD| ∧ ∀ q ∈ Set.Icc a b, 0 < |uF q| ∧ |uF q| < 1) ∨
+            (0 < |uD| ∧ |uD| < 1 ∧ ∀ q ∈ Set.Icc a b, 1 < |uF q|))
+    (hnc : ∃ q1 ∈ Set.Icc a b, ∃ q2 ∈ Set.Icc a b, |uF q1| ≠ |uF q2|) :
+    ∃ (s t : ℕ) (q' : ℝ), q' ∈ Set.Icc a b ∧ uD ^ (s + 1) * (uF q') ^ (t + 1) = c q' := by
+  rcases hnc with ⟨q1, hq1, q2, hq2, hne⟩
+  -- Pick p1, p2 in [a, b] with |uF p1| < |uF p2|
+  obtain ⟨p1, hp1, p2, hp2, hlt⟩ : ∃ p1 ∈ Set.Icc a b, ∃ p2 ∈ Set.Icc a b, |uF p1| < |uF p2| := by
+    rcases lt_or_gt_of_ne hne with h | h
+    · exact ⟨q1, hq1, q2, hq2, h⟩
+    · exact ⟨q2, hq2, q1, hq1, h⟩
+  -- Note c has constant sign on [a, b] since it is continuous and never 0
+  have hc_sign : (∀ q ∈ Set.Icc a b, 0 < c q) ∨ (∀ q ∈ Set.Icc a b, c q < 0) := by
+    by_cases hc0 : 0 < c a
+    · left
       intro q hq
-      have hq' : R.eval q = 0 := hq
-      simp [Polynomial.mem_roots hne, hq']
-    exact hinf (hfin.subset hR_eval)
-  -- Compare top degree coefficients of P and Q
-  have hQ_ne : Q ≠ 0 := fun h => hzs (by rw [← (hPQ_eval q₀).2, h, Polynomial.eval_zero])
-  have hS_deg : (F.zSamePoly v₀).natDegree ≤ Fintype.card F.V - 2 := zSamePoly_natDegree_le F v₀
-  have hD_deg : (F.zDiffPoly v₀).natDegree = Fintype.card F.V - 2 := zDiffPoly_natDegree hloop v₀
-  have hD_ne : F.zDiffPoly v₀ ≠ 0 := fun h => by
-    have := zDiffPoly_coeff_top hloop v₀
-    rw [h, Polynomial.coeff_zero] at this; exact zero_ne_one this
-  have hXD_deg : (Polynomial.X * F.zDiffPoly v₀).natDegree = Fintype.card F.V - 2 + 1 := by
-    rw [Polynomial.natDegree_X_mul hD_ne, hD_deg]
-  have hP_deg : P.natDegree = Fintype.card F.V - 2 + 1 := by
-    dsimp [P]
-    rw [Polynomial.natDegree_add_eq_right_of_natDegree_lt]
-    · exact hXD_deg
-    · omega
-  have hQ_deg : Q.natDegree ≤ Fintype.card F.V - 2 := hS_deg
-  have hP_ne : P ≠ 0 := by
-    intro h; rw [h, Polynomial.natDegree_zero] at hP_deg; omega
-  have hp_gt_d : Q.natDegree < P.natDegree := by omega
-  -- Extract coeff (P.natDegree + Q.natDegree) of R = 0
-  let N := P.natDegree + Q.natDegree
-  have hcoeff1 : (Polynomial.C α * P * Q).coeff N = α * P.leadingCoeff * Q.leadingCoeff := by
-    rw [mul_assoc, Polynomial.coeff_C_mul, Polynomial.coeff_mul_degree_add_degree, mul_assoc]
-  have hcoeff2 : (Polynomial.C C * (1 + Polynomial.C α * Polynomial.X) *
-      (Polynomial.derivative P * Q - P * Polynomial.derivative Q)).coeff N =
-      C * α * ((P.natDegree : ℝ) - (Q.natDegree : ℝ)) * P.leadingCoeff * Q.leadingCoeff := by
-    let D := Polynomial.derivative P * Q - P * Polynomial.derivative Q
-    have hD_le : D.natDegree ≤ N - 1 := by
-      refine le_trans (Polynomial.natDegree_sub_le _ _) (max_le ?_ ?_)
-      · by_cases hPd : Polynomial.derivative P = 0
-        · simp [hPd]
-        · have h1 := Polynomial.natDegree_mul_le (p := Polynomial.derivative P) (q := Q)
-          have h2 := Polynomial.natDegree_derivative_le (p := P)
-          omega
-      · by_cases hQ0 : Q.natDegree = 0
-        · rw [Polynomial.eq_C_of_natDegree_eq_zero hQ0, Polynomial.derivative_C]; simp
-        · have h1 := Polynomial.natDegree_mul_le (p := P) (q := Polynomial.derivative Q)
-          have h2 := Polynomial.natDegree_derivative_le (p := Q)
-          omega
-    have hD_top : D.coeff N = 0 := Polynomial.coeff_eq_zero_of_natDegree_lt (by omega)
-    have hD_sub : D.coeff (N - 1) = ((P.natDegree : ℝ) - (Q.natDegree : ℝ)) * P.leadingCoeff * Q.leadingCoeff :=
-      poly_deriv_sub_coeff_top hP_ne hQ_ne
-    have hrew : Polynomial.C C * (1 + Polynomial.C α * Polynomial.X) * D =
-        Polynomial.C C * D + Polynomial.C (C * α) * (Polynomial.X * D) := by
-      simp [Polynomial.C_mul]; ring
-    rw [hrew, Polynomial.coeff_add, Polynomial.coeff_C_mul, Polynomial.coeff_C_mul, hD_top, mul_zero,
-      zero_add, show N = (N - 1) + 1 by omega, Polynomial.coeff_X_mul, hD_sub]
+      by_contra hle
+      push Not at hle
+      have hlt0 : c q < 0 := lt_of_le_of_ne hle (hc_pos q hq)
+      have ha_le : a ≤ q := hq.1
+      have h0mem : (0 : ℝ) ∈ Set.Icc (c q) (c a) := ⟨hlt0.le, hc0.le⟩
+      have hsub : Set.Icc a q ⊆ Set.Icc a b := Set.Icc_subset_Icc_right hq.2
+      obtain ⟨r, hr, hcr⟩ := intermediate_value_Icc' ha_le (hc_cont.mono hsub) h0mem
+      exact hc_pos r (hsub hr) hcr
+    · right
+      have hca : c a < 0 := lt_of_le_of_ne (not_lt.mp hc0) (hc_pos a ⟨le_refl a, hab.le⟩)
+      intro q hq
+      by_contra hge
+      push Not at hge
+      have hgt0 : 0 < c q := lt_of_le_of_ne hge (hc_pos q hq).symm
+      have ha_le : a ≤ q := hq.1
+      have h0mem : (0 : ℝ) ∈ Set.Icc (c a) (c q) := ⟨hca.le, hgt0.le⟩
+      have hsub : Set.Icc a q ⊆ Set.Icc a b := Set.Icc_subset_Icc_right hq.2
+      obtain ⟨r, hr, hcr⟩ := intermediate_value_Icc ha_le (hc_cont.mono hsub) h0mem
+      exact hc_pos r (hsub hr) hcr
+  -- Determine desired parities ps, pt ∈ {0, 1} for s+1 and t+1 so sign(uD^(s+1) * uF^(t+1)) = sign(c)
+  -- Since uD * uF < 0, one of uD, uF is negative and the other is positive!
+  have hpar : ∃ (ps pt : ℕ), ∀ (m k : ℕ) (q : ℝ), q ∈ Set.Icc a b →
+      (uD ^ (2 * m + ps + 1) * (uF q) ^ (2 * k + pt + 1) =
+        |uD| ^ (2 * m + ps + 1) * |uF q| ^ (2 * k + pt + 1) ∧ 0 < c q) ∨
+      (uD ^ (2 * m + ps + 1) * (uF q) ^ (2 * k + pt + 1) =
+        -(|uD| ^ (2 * m + ps + 1) * |uF q| ^ (2 * k + pt + 1)) ∧ c q < 0) := by
+    by_cases huDp : 0 < uD
+    · -- uD > 0, so uF q < 0 for all q ∈ [a, b]
+      rcases hc_sign with hcp | hcn
+      · refine ⟨0, 1, fun m k q hq => Or.inl ⟨?_, hcp q hq⟩⟩
+        have huFn : uF q < 0 := by nlinarith [huF_sign q hq]
+        rw [abs_of_pos huDp, abs_of_neg huFn]
+        have hev : Even (2 * k + 1 + 1) := ⟨k + 1, by omega⟩
+        rw [hev.neg_pow]
+      · refine ⟨0, 0, fun m k q hq => Or.inr ⟨?_, hcn q hq⟩⟩
+        have huFn : uF q < 0 := by nlinarith [huF_sign q hq]
+        rw [abs_of_pos huDp, abs_of_neg huFn]
+        have hodd : Odd (2 * k + 0 + 1) := ⟨k, by omega⟩
+        rw [Odd.neg_pow hodd]; ring
+    · -- uD < 0, so uF q > 0 for all q ∈ [a, b]
+      have huDn : uD < 0 := lt_of_le_of_ne (not_lt.mp huDp) huD0
+      rcases hc_sign with hcp | hcn
+      · refine ⟨1, 0, fun m k q hq => Or.inl ⟨?_, hcp q hq⟩⟩
+        have huFp : 0 < uF q := by nlinarith [huF_sign q hq]
+        rw [abs_of_neg huDn, abs_of_pos huFp]
+        have hev : Even (2 * m + 1 + 1) := ⟨m + 1, by omega⟩
+        rw [hev.neg_pow]
+      · refine ⟨0, 0, fun m k q hq => Or.inr ⟨?_, hcn q hq⟩⟩
+        have huFp : 0 < uF q := by nlinarith [huF_sign q hq]
+        rw [abs_of_neg huDn, abs_of_pos huFp]
+        have hodd : Odd (2 * m + 0 + 1) := ⟨m, by omega⟩
+        rw [Odd.neg_pow hodd]; ring
+  rcases hpar with ⟨ps, pt, hsign⟩
+  have huF_pos : ∀ q ∈ Set.Icc a b, 0 < |uF q| := fun q hq =>
+    abs_pos.mpr (fun h0 => by linarith [huF_sign q hq, show uD * uF q = 0 by rw [h0, mul_zero]])
+  set LD := Real.log |uD|
+  set L1 := Real.log |uF p1|
+  set L2 := Real.log |uF p2|
+  have hL12 : L1 < L2 := Real.log_lt_log (huF_pos p1 hp1) hlt
+  have hLD_ne : LD ≠ 0 := by
+    intro h0
+    have h1 := Real.log_eq_zero.mp h0
+    rcases h1 with h | h | h
+    · exact absurd h (ne_of_gt (abs_pos.mpr huD0))
+    · exact huD1 h
+    · linarith [abs_nonneg uD]
+  have hrmid_pos : 0 < -(L1 + L2) / (2 * LD) := by
+    rcases hmag with ⟨hD1, hFlt⟩ | ⟨hD0, hD1, hFgt⟩
+    · have hLDp : 0 < LD := Real.log_pos hD1
+      have hL1n : L1 < 0 := Real.log_neg (hFlt p1 hp1).1 (hFlt p1 hp1).2
+      have hL2n : L2 < 0 := Real.log_neg (hFlt p2 hp2).1 (hFlt p2 hp2).2
+      exact div_pos (by linarith) (by linarith)
+    · have hLDn : LD < 0 := Real.log_neg hD0 hD1
+      have hL1p : 0 < L1 := Real.log_pos (hFgt p1 hp1)
+      have hL2p : 0 < L2 := Real.log_pos (hFgt p2 hp2)
+      exact div_pos_of_neg_of_neg (by linarith) (by linarith)
+  set rmid := -(L1 + L2) / (2 * LD)
+  set Δ := (L2 - L1) / 2
+  have hΔ : 0 < Δ := by simp only [Δ]; linarith
+  set C1 := abs (Real.log |c p1|)
+  set C2 := abs (Real.log |c p2|)
+  set B := (2 * |LD| + C1 + C2 + 1) / Δ + (ps + 3) / rmid + 1
+  obtain ⟨k, hk⟩ := exists_nat_gt B
+  set T : ℕ := 2 * k + pt + 1
+  have hT_gt : B < (T : ℝ) := by
+    have : (k : ℝ) ≤ (T : ℝ) := by exact_mod_cast (show k ≤ 2 * k + pt + 1 by omega)
+    linarith
+  have hT_rmid : (ps : ℝ) + 3 < (T : ℝ) * rmid := by
+    have h1 : (ps + 3) / rmid < (T : ℝ) := by
+      have : 0 ≤ (2 * |LD| + C1 + C2 + 1) / Δ := by positivity
+      linarith
+    exact (div_lt_iff₀ hrmid_pos).mp h1
+  have hT_Δ : 2 * |LD| + C1 + C2 + 1 < (T : ℝ) * Δ := by
+    have h1 : (2 * |LD| + C1 + C2 + 1) / Δ < (T : ℝ) := by
+      have : 0 ≤ ((ps : ℝ) + 3) / rmid := by positivity
+      linarith
+    exact (div_lt_iff₀ hΔ).mp h1
+  set m : ℕ := Nat.floor (((T : ℝ) * rmid - ps - 1) / 2)
+  set S : ℕ := 2 * m + ps + 1
+  have hS_approx : |(S : ℝ) - (T : ℝ) * rmid| ≤ 2 := by
+    have hnonneg : 0 ≤ ((T : ℝ) * rmid - ps - 1) / 2 := by linarith
+    have hfl1 := Nat.floor_le hnonneg
+    have hfl2 := Nat.lt_floor_add_one (((T : ℝ) * rmid - ps - 1) / 2)
+    have hS_cast : (S : ℝ) = 2 * (m : ℝ) + (ps : ℝ) + 1 := by push_cast [S]; ring
+    rw [abs_le]
+    constructor <;> linarith
+  let g : ℝ → ℝ := fun q => (S : ℝ) * LD + (T : ℝ) * Real.log |uF q| - Real.log |c q|
+  have hrmid_eq : rmid * LD = -(L1 + L2) / 2 := by
+    simp only [rmid]; field_simp [hLD_ne]
+  have hS_LD : |(S : ℝ) * LD + (T : ℝ) * ((L1 + L2) / 2)| ≤ 2 * |LD| := by
+    have hrew : (S : ℝ) * LD + (T : ℝ) * ((L1 + L2) / 2) = ((S : ℝ) - (T : ℝ) * rmid) * LD := by
+      rw [sub_mul, mul_assoc, hrmid_eq]; ring
+    rw [hrew, abs_mul]
+    exact mul_le_mul_of_nonneg_right hS_approx (abs_nonneg LD)
+  have hgp1 : g p1 < 0 := by
+    have h1 := (abs_le.mp hS_LD).2
+    have h2 : -Real.log |c p1| ≤ C1 := neg_le_abs _
+    have h3 : g p1 = ((S : ℝ) * LD + (T : ℝ) * ((L1 + L2) / 2)) - (T : ℝ) * Δ - Real.log |c p1| := by
+      simp only [g, L1, L2, Δ]; ring
+    linarith [abs_nonneg (Real.log |c p2|)]
+  have hgp2 : 0 < g p2 := by
+    have h1 := (abs_le.mp hS_LD).1
+    have h2 : Real.log |c p2| ≤ C2 := le_abs_self _
+    have h3 : g p2 = ((S : ℝ) * LD + (T : ℝ) * ((L1 + L2) / 2)) + (T : ℝ) * Δ - Real.log |c p2| := by
+      simp only [g, L1, L2, Δ]; ring
+    linarith [abs_nonneg (Real.log |c p1|)]
+  have hg_cont : ContinuousOn g (Set.Icc a b) := by
+    refine ((continuousOn_const.add (continuousOn_const.mul ?_)).sub ?_)
+    · exact (huF_cont.abs).log fun q hq => ne_of_gt (huF_pos q hq)
+    · exact (hc_cont.abs).log fun q hq => ne_of_gt (abs_pos.mpr (hc_pos q hq))
+  -- Apply IVT between p1 and p2
+  obtain ⟨q', hq'_mem, hgq'⟩ : ∃ q' ∈ Set.Icc a b, g q' = 0 := by
+    rcases le_total p1 p2 with hle | hle
+    · have hsub : Set.Icc p1 p2 ⊆ Set.Icc a b := Set.Icc_subset_Icc hp1.1 hp2.2
+      obtain ⟨q', hq', h0⟩ := intermediate_value_Icc hle (hg_cont.mono hsub) ⟨hgp1.le, hgp2.le⟩
+      exact ⟨q', hsub hq', h0⟩
+    · have hsub : Set.Icc p2 p1 ⊆ Set.Icc a b := Set.Icc_subset_Icc hp2.1 hp1.2
+      obtain ⟨q', hq', h0⟩ := intermediate_value_Icc' hle (hg_cont.mono hsub) ⟨hgp1.le, hgp2.le⟩
+      exact ⟨q', hsub hq', h0⟩
+  -- Exponentiate g q' = 0 to get |uD|^S * |uF q'|^T = |c q'|
+  have hmag_eq : |uD| ^ S * |uF q'| ^ T = |c q'| := by
+    have hexp : Real.exp ((S : ℝ) * LD + (T : ℝ) * Real.log |uF q'|) = Real.exp (Real.log |c q'|) := by
+      congr 1; simp only [g] at hgq'; linarith
+    rw [Real.exp_add, Real.exp_nat_mul, Real.exp_nat_mul,
+      Real.exp_log (abs_pos.mpr huD0), Real.exp_log (huF_pos q' hq'_mem),
+      Real.exp_log (abs_pos.mpr (hc_pos q' hq'_mem))] at hexp
+    exact hexp
+  refine ⟨2 * m + ps, 2 * k + pt, q', hq'_mem, ?_⟩
+  rcases hsign m k q' hq'_mem with ⟨heq, hcp⟩ | ⟨heq, hcn⟩
+  · rw [heq, hmag_eq, abs_of_pos hcp]
+  · rw [heq, hmag_eq, abs_of_neg hcn, neg_neg]
+
+lemma rootFind_dipole {q₀ v ε : ℝ} (hq0 : q₀ ≠ 0) (hq1 : q₀ ≠ 1) (hε : 0 < ε)
+    (D F : TTG) (hFG : F.Good) (hFB : F.B q₀ v ≠ 0)
+    {dA dB : ℝ} (hdB : dB ≠ 0) (hD : ∀ q, D.A q v = dA ∧ D.B q v = dB)
+    (hcomp : (1 + dA / dB) * (1 + F.A q₀ v / F.B q₀ v) < 0 ∧
+      ((1 < |1 + dA / dB| ∧ 0 < |1 + F.A q₀ v / F.B q₀ v| ∧ |1 + F.A q₀ v / F.B q₀ v| < 1) ∨
+       (0 < |1 + dA / dB| ∧ |1 + dA / dB| < 1 ∧ 1 < |1 + F.A q₀ v / F.B q₀ v|))) :
+    ∃ (s t : ℕ) (q' : ℝ), |q' - q₀| < ε ∧ q' ≠ 0 ∧
+      ((D.parPow s).par (F.parPow t)).Z q' v = 0 := by
+  set uD := 1 + dA / dB
+  let uF : ℝ → ℝ := fun q => 1 + F.A q v / F.B q v
+  have huD0 : uD ≠ 0 := by intro h; rw [h, zero_mul] at hcomp; exact lt_irrefl 0 hcomp.1
+  have huD1 : |uD| ≠ 1 := by
+    rcases hcomp.2 with ⟨h1, _, _⟩ | ⟨_, h1, _⟩ <;> linarith
+  have hFB_cont : Continuous (fun q => F.B q v) := (F.A_B_continuous v).2
+  have huF_cont_at : ContinuousAt uF q₀ :=
+    continuousAt_const.add (((F.A_B_continuous v).1.continuousAt).div hFB_cont.continuousAt hFB)
+  -- Pick small δ > 0 so all open conditions hold on [q₀ - δ, q₀ + δ]
+  have hopen_B : ∀ᶠ q in nhds q₀, F.B q v ≠ 0 := hFB_cont.continuousAt.eventually_ne hFB
+  have hopen_q0 : ∀ᶠ q in nhds q₀, q ≠ 0 := continuousAt_id.eventually_ne hq0
+  have hopen_q1 : ∀ᶠ q in nhds q₀, 1 - q ≠ 0 :=
+    (continuousAt_const.sub continuousAt_id).eventually_ne (sub_ne_zero.mpr hq1.symm)
+  have hopen_sign : ∀ᶠ q in nhds q₀, uD * uF q < 0 :=
+    (continuousAt_const.mul huF_cont_at).eventually (Iio_mem_nhds hcomp.1)
+  have hopen_mag : ∀ᶠ q in nhds q₀,
+      (1 < |uD| ∧ 0 < |uF q| ∧ |uF q| < 1) ∨ (0 < |uD| ∧ |uD| < 1 ∧ 1 < |uF q|) := by
+    rcases hcomp.2 with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
+    · filter_upwards [(huF_cont_at.abs).eventually (Ioo_mem_nhds h2 h3)] with q hq
+      exact Or.inl ⟨h1, hq.1, hq.2⟩
+    · filter_upwards [(huF_cont_at.abs).eventually (Ioi_mem_nhds h3)] with q hq
+      exact Or.inr ⟨h1, h2, hq⟩
+  have hev := (((hopen_B.and hopen_q0).and hopen_q1).and hopen_sign).and hopen_mag
+  rcases Metric.eventually_nhds_iff.mp hev with ⟨δ0, hδ0_pos, hδ0⟩
+  set δ := min (ε / 2) (δ0 / 2)
+  have hδ_pos : 0 < δ := lt_min (half_pos hε) (half_pos hδ0_pos)
+  have hIcc_sub : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), dist q q₀ < δ0 := fun q hq => by
+    rw [Real.dist_eq, abs_lt]
+    have h1 : δ ≤ δ0 / 2 := min_le_right _ _
+    constructor <;> linarith [hq.1, hq.2]
+  have hFB_Icc : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), F.B q v ≠ 0 :=
+    fun q hq => (hδ0 (hIcc_sub q hq)).1.1.1.1
+  have hq0_Icc : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), q ≠ 0 :=
+    fun q hq => (hδ0 (hIcc_sub q hq)).1.1.1.2
+  have hq1_Icc : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), 1 - q ≠ 0 :=
+    fun q hq => (hδ0 (hIcc_sub q hq)).1.1.2
+  have hsign_Icc : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), uD * uF q < 0 :=
+    fun q hq => (hδ0 (hIcc_sub q hq)).1.2
+  have hmag_Icc : (1 < |uD| ∧ ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), 0 < |uF q| ∧ |uF q| < 1) ∨
+      (0 < |uD| ∧ |uD| < 1 ∧ ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), 1 < |uF q|) := by
+    rcases hcomp.2 with ⟨h1, _, _⟩ | ⟨h1, h2, _⟩
+    · refine Or.inl ⟨h1, fun q hq => ?_⟩
+      rcases (hδ0 (hIcc_sub q hq)).2 with ⟨_, a, b⟩ | ⟨_, hb, _⟩
+      · exact ⟨a, b⟩
+      · linarith
+    · refine Or.inr ⟨h1, h2, fun q hq => ?_⟩
+      rcases (hδ0 (hIcc_sub q hq)).2 with ⟨ha, _, _⟩ | ⟨_, _, b⟩
+      · linarith
+      · exact b
+  have huF_cont_Icc : ContinuousOn uF (Set.Icc (q₀ - δ) (q₀ + δ)) :=
+    continuousOn_const.add (((F.A_B_continuous v).1.continuousOn).div
+      (hFB_cont.continuousOn) hFB_Icc)
+  have hnc : ∃ q1 ∈ Set.Icc (q₀ - δ) (q₀ + δ), ∃ q2 ∈ Set.Icc (q₀ - δ) (q₀ + δ), |uF q1| ≠ |uF q2| := by
+    have hCne : F.A q₀ v / F.B q₀ v ≠ 0 := by
+      intro h0
+      have huF1 : uF q₀ = 1 := by simp only [uF, h0, add_zero]
+      rcases hcomp.2 with ⟨_, _, h3⟩ | ⟨_, _, h3⟩ <;> simp only [uF] at huF1 <;>
+        rw [huF1, abs_one] at h3 <;> linarith
+    obtain ⟨q2, hq2, hneq⟩ := F.not_const_ratio hFG v (show q₀ - δ < q₀ + δ by linarith) hCne
+    refine ⟨q₀, ⟨by linarith, by linarith⟩, q2, hq2, ?_⟩
+    intro heq
+    have hsame_sign : uF q₀ = uF q2 := by
+      have hs1 := hsign_Icc q₀ ⟨by linarith, by linarith⟩
+      have hs2 := hsign_Icc q2 hq2
+      by_cases huDp : 0 < uD
+      · have hn1 : uF q₀ < 0 := by nlinarith
+        have hn2 : uF q2 < 0 := by nlinarith
+        rw [abs_of_neg hn1, abs_of_neg hn2] at heq; linarith
+      · have huDn : uD < 0 := lt_of_le_of_ne (not_lt.mp huDp) huD0
+        have hp1 : 0 < uF q₀ := by nlinarith
+        have hp2 : 0 < uF q2 := by nlinarith
+        rw [abs_of_pos hp1, abs_of_pos hp2] at heq; exact heq
+    have hratio : F.A q2 v / F.B q2 v = F.A q₀ v / F.B q₀ v := by
+      simp only [uF] at hsame_sign; linarith
+    exact hneq ((div_eq_iff (hFB_Icc q2 hq2)).mp hratio)
+  obtain ⟨s, t, q', hq', heq⟩ := thomassen_ivt (show q₀ - δ < q₀ + δ by linarith) huD0 huD1
+    huF_cont_Icc (continuousOn_const.sub continuousOn_id) hsign_Icc hq1_Icc hmag_Icc hnc
+  refine ⟨s, t, q', ?_, hq0_Icc q' hq', ?_⟩
+  · rw [abs_lt]
+    have h1 : δ ≤ ε / 2 := min_le_left _ _
+    constructor <;> linarith [hq'.1, hq'.2]
+  · rw [TTG.Z_eq]
+    have hZ0 : ((D.parPow s).par (F.parPow t)).A q' v + q' * ((D.parPow s).par (F.parPow t)).B q' v =
+        (((D.parPow s).par (F.parPow t)).A q' v + ((D.parPow s).par (F.parPow t)).B q' v) +
+          (q' - 1) * ((D.parPow s).par (F.parPow t)).B q' v := by ring
+    change uD ^ (s + 1) * uF q' ^ (t + 1) = 1 - q' at heq
+    rw [hZ0, TTG.par_add, (TTG.par_A_B _ _ q' v).2, (D.parPow_A_B s q' v).2,
+      (D.parPow_A_B s q' v).1, (F.parPow_A_B t q' v).2, (F.parPow_A_B t q' v).1,
+      (hD q').1, (hD q').2]
+    have hDA : dA + dB = dB * uD := by simp only [uD]; field_simp [hdB]; ring
+    have hFA : F.A q' v + F.B q' v = F.B q' v * uF q' := by
+      simp only [uF]; field_simp [hFB_Icc q' hq']; ring
+    rw [hDA, hFA, mul_pow, mul_pow]
+    have hfactor : dB ^ (s + 1) * uD ^ (s + 1) * (F.B q' v ^ (t + 1) * uF q' ^ (t + 1)) +
+        (q' - 1) * (dB ^ (s + 1) * F.B q' v ^ (t + 1)) =
+        dB ^ (s + 1) * F.B q' v ^ (t + 1) * (uD ^ (s + 1) * uF q' ^ (t + 1) + (q' - 1)) := by ring
+    rw [hfactor, heq]; ring
+
+
+/-! ### Section 4: Density wrappers, SP duality, and non-SP gadgets (Regions VII & IV) -/
+
+def HasZero (q v ε : ℝ) : Prop :=
+  ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
+    |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0
+
+def HasSPZero (q v ε : ℝ) : Prop :=
+  ∃ (G : SPGraph) (q' v' : ℝ),
+    |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ G.toTTG.Z q' v' = 0
+
+lemma HasSPZero.to_hasZero {q v ε : ℝ} (h : HasSPZero q v ε) : HasZero q v ε := by
+  rcases h with ⟨G, q', v', hq, hv, hq0, hv0, hZ⟩
+  rcases G.toTTG.exists_randomCluster q' v' with ⟨n, m, a, b, hrc⟩
+  exact ⟨n, m, a, b, q', v', hq, hv, hq0, hv0, hrc.trans hZ⟩
+
+lemma dual_of_hasSPZero {q v ε : ℝ} (hq : q ≠ 0) (hv : v ≠ 0) (hε : 0 < ε)
+    (hdual : ∀ δ > 0, HasSPZero q (q / v) δ) : HasZero q v ε := by
+  have hqw : q / v ≠ 0 := div_ne_zero hq hv
+  have hcont : ContinuousAt (fun p : ℝ × ℝ => p.1 / p.2) (q, q / v) :=
+    continuousAt_fst.div continuousAt_snd hqw
+  have hval : q / (q / v) = v := by field_simp [hq, hv]
+  have hev : ∀ᶠ p : ℝ × ℝ in nhds (q, q / v), |p.1 / p.2 - v| < ε := by
+    have h1 : ∀ᶠ p : ℝ × ℝ in nhds (q, q / v), p.1 / p.2 ∈ Set.Ioo (v - ε) (v + ε) :=
+      hcont.eventually (by dsimp only; rw [hval]; exact Ioo_mem_nhds (by linarith) (by linarith))
+    filter_upwards [h1] with p hp
+    rw [abs_lt]; exact ⟨by linarith [hp.1], by linarith [hp.2]⟩
+  rcases Metric.eventually_nhds_iff.mp hev with ⟨δ0, hδ0_pos, hδ0⟩
+  set δ := min ε δ0
+  have hδ_pos : 0 < δ := lt_min hε hδ0_pos
+  rcases hdual δ hδ_pos with ⟨G, q', w', hq', hw', hq'0, hw'0, hZ⟩
+  have hdist : dist (q', w') (q, q / v) < δ0 := by
+    rw [Prod.dist_eq, max_lt_iff, Real.dist_eq, Real.dist_eq]
+    have hδ_le : δ ≤ δ0 := min_le_right _ _
+    exact ⟨lt_of_lt_of_le hq' hδ_le, lt_of_lt_of_le hw' hδ_le⟩
+  set v' := q' / w'
+  have hv'0 : v' ≠ 0 := div_ne_zero hq'0 hw'0
+  have hqv' : q' / v' = w' := by simp only [v']; field_simp [hq'0, hw'0]
+  have hv'_close : |v' - v| < ε := hδ0 hdist
+  have hq'_close : |q' - q| < ε := lt_of_lt_of_le hq' (min_le_left _ _)
+  have hZdual : G.dual.toTTG.identify.Z q' v' = 0 := by
+    rw [G.dual_Z_identify hq'0 hv'0, hqv', hZ, mul_zero]
+  rcases G.dual.toTTG.identify.exists_randomCluster q' v' with ⟨n, m, a, b, hrc⟩
+  exact ⟨n, m, a, b, q', v', hq'_close, hv'_close, hq'0, hv'0, hrc.trans hZdual⟩
+
+lemma hasZero_of_good {q v ε : ℝ} (hq0 : q ≠ 0) (hq1 : q ≠ 1) (hv0 : v ≠ 0) (hε : 0 < ε)
+    (F : TTG) (hFG : F.Good) (hFB : F.B q v ≠ 0)
+    (hpair :
+      (v < -2 ∧ -1 < F.A q v / F.B q v ∧ F.A q v / F.B q v < 0) ∨
+      (-2 < v ∧ v < -1 ∧ 0 < F.A q v / F.B q v) ∨
+      (-1 < v ∧ v < 0 ∧ F.A q v / F.B q v < -2)) :
+    HasZero q v ε := by
+  have hD : ∀ q', TTG.edge.A q' v = v ∧ TTG.edge.B q' v = 1 := fun q' => TTG.edge_A_B q' v
+  have hcomp : (1 + v / 1) * (1 + F.A q v / F.B q v) < 0 ∧
+      ((1 < |1 + v / 1| ∧ 0 < |1 + F.A q v / F.B q v| ∧ |1 + F.A q v / F.B q v| < 1) ∨
+       (0 < |1 + v / 1| ∧ |1 + v / 1| < 1 ∧ 1 < |1 + F.A q v / F.B q v|)) := by
+    rw [div_one]
+    rcases hpair with ⟨hv, h1, h2⟩ | ⟨hv1, hv2, h1⟩ | ⟨hv1, hv2, h1⟩
+    · refine ⟨by nlinarith, Or.inl ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+    · refine ⟨by nlinarith, Or.inr ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+    · refine ⟨by nlinarith, Or.inr ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+  obtain ⟨s, t, q', hq', hq'0, hZ⟩ :=
+    rootFind_dipole hq0 hq1 hε TTG.edge F hFG hFB one_ne_zero hD hcomp
+  rcases ((TTG.edge.parPow s).par (F.parPow t)).exists_randomCluster q' v with ⟨n, m, a, b, hrc⟩
+  exact ⟨n, m, a, b, q', v, hq', by simpa using hε, hq'0, hv0, hrc.trans hZ⟩
+
+lemma hasSPZero_of_hasSer {q v ε : ℝ} (hq0 : q ≠ 0) (hq1 : q ≠ 1) (hv0 : v ≠ 0) (hε : 0 < ε)
+    (G : SPGraph) (hGS : G.HasSer) (hGB : G.toTTG.B q v ≠ 0)
+    (hpair :
+      (v < -2 ∧ -1 < G.toTTG.A q v / G.toTTG.B q v ∧ G.toTTG.A q v / G.toTTG.B q v < 0) ∨
+      (v < -2 ∧ -2 < G.toTTG.A q v / G.toTTG.B q v ∧ G.toTTG.A q v / G.toTTG.B q v < -1) ∨
+      (-2 < v ∧ v < -1 ∧ 0 < G.toTTG.A q v / G.toTTG.B q v) ∨
+      (-1 < v ∧ v < 0 ∧ G.toTTG.A q v / G.toTTG.B q v < -2)) :
+    HasSPZero q v ε := by
+  have hFG : G.toTTG.Good := G.good_of_hasSer hGS
+  rcases hpair with ⟨hv, h1, h2⟩ | ⟨hv, h1, h2⟩ | ⟨hv1, hv2, h1⟩ | ⟨hv1, hv2, h1⟩
+  · have hD : ∀ q', TTG.edge.A q' v = v ∧ TTG.edge.B q' v = 1 := fun q' => TTG.edge_A_B q' v
+    have hcomp : (1 + v / 1) * (1 + G.toTTG.A q v / G.toTTG.B q v) < 0 ∧
+        ((1 < |1 + v / 1| ∧ 0 < |1 + G.toTTG.A q v / G.toTTG.B q v| ∧ |1 + G.toTTG.A q v / G.toTTG.B q v| < 1) ∨
+         (0 < |1 + v / 1| ∧ |1 + v / 1| < 1 ∧ 1 < |1 + G.toTTG.A q v / G.toTTG.B q v|)) := by
+      rw [div_one]
+      refine ⟨by nlinarith, Or.inl ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+    obtain ⟨s, t, q', hq', hq'0, hZ⟩ :=
+      rootFind_dipole hq0 hq1 hε TTG.edge G.toTTG hFG hGB one_ne_zero hD hcomp
+    refine ⟨(SPGraph.edge.parPow s).par (G.parPow t), q', v, hq', by simpa using hε, hq'0, hv0, ?_⟩
+    simpa [SPGraph.toTTG, SPGraph.parPow_toTTG] using hZ
+  · have hD : ∀ q', (SPGraph.par .edge .edge).toTTG.A q' v = v * (v + 2) ∧
+        (SPGraph.par .edge .edge).toTTG.B q' v = 1 := fun q' => by
+      simp only [SPGraph.toTTG]
+      rw [(TTG.edge.par_A_B TTG.edge q' v).1, (TTG.edge.par_A_B TTG.edge q' v).2,
+        (TTG.edge_A_B q' v).1, (TTG.edge_A_B q' v).2]
+      constructor <;> ring
+    have hcomp : (1 + v * (v + 2) / 1) * (1 + G.toTTG.A q v / G.toTTG.B q v) < 0 ∧
+        ((1 < |1 + v * (v + 2) / 1| ∧ 0 < |1 + G.toTTG.A q v / G.toTTG.B q v| ∧
+            |1 + G.toTTG.A q v / G.toTTG.B q v| < 1) ∨
+         (0 < |1 + v * (v + 2) / 1| ∧ |1 + v * (v + 2) / 1| < 1 ∧
+            1 < |1 + G.toTTG.A q v / G.toTTG.B q v|)) := by
+      rw [div_one]
+      have huD : 1 < 1 + v * (v + 2) := by nlinarith
+      refine ⟨by nlinarith, Or.inl ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+    obtain ⟨s, t, q', hq', hq'0, hZ⟩ :=
+      rootFind_dipole hq0 hq1 hε (SPGraph.par .edge .edge).toTTG G.toTTG hFG hGB one_ne_zero hD hcomp
+    refine ⟨((SPGraph.par .edge .edge).parPow s).par (G.parPow t), q', v, hq',
+      by simpa using hε, hq'0, hv0, ?_⟩
+    simpa [SPGraph.toTTG, SPGraph.parPow_toTTG] using hZ
+  · have hD : ∀ q', TTG.edge.A q' v = v ∧ TTG.edge.B q' v = 1 := fun q' => TTG.edge_A_B q' v
+    have hcomp : (1 + v / 1) * (1 + G.toTTG.A q v / G.toTTG.B q v) < 0 ∧
+        ((1 < |1 + v / 1| ∧ 0 < |1 + G.toTTG.A q v / G.toTTG.B q v| ∧ |1 + G.toTTG.A q v / G.toTTG.B q v| < 1) ∨
+         (0 < |1 + v / 1| ∧ |1 + v / 1| < 1 ∧ 1 < |1 + G.toTTG.A q v / G.toTTG.B q v|)) := by
+      rw [div_one]
+      refine ⟨by nlinarith, Or.inr ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+    obtain ⟨s, t, q', hq', hq'0, hZ⟩ :=
+      rootFind_dipole hq0 hq1 hε TTG.edge G.toTTG hFG hGB one_ne_zero hD hcomp
+    refine ⟨(SPGraph.edge.parPow s).par (G.parPow t), q', v, hq', by simpa using hε, hq'0, hv0, ?_⟩
+    simpa [SPGraph.toTTG, SPGraph.parPow_toTTG] using hZ
+  · have hD : ∀ q', TTG.edge.A q' v = v ∧ TTG.edge.B q' v = 1 := fun q' => TTG.edge_A_B q' v
+    have hcomp : (1 + v / 1) * (1 + G.toTTG.A q v / G.toTTG.B q v) < 0 ∧
+        ((1 < |1 + v / 1| ∧ 0 < |1 + G.toTTG.A q v / G.toTTG.B q v| ∧ |1 + G.toTTG.A q v / G.toTTG.B q v| < 1) ∨
+         (0 < |1 + v / 1| ∧ |1 + v / 1| < 1 ∧ 1 < |1 + G.toTTG.A q v / G.toTTG.B q v|)) := by
+      rw [div_one]
+      refine ⟨by nlinarith, Or.inr ⟨?_, ?_, ?_⟩⟩
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_pos (by linarith)]; linarith
+      · rw [abs_of_neg (by linarith)]; linarith
+    obtain ⟨s, t, q', hq', hq'0, hZ⟩ :=
+      rootFind_dipole hq0 hq1 hε TTG.edge G.toTTG hFG hGB one_ne_zero hD hcomp
+    refine ⟨(SPGraph.edge.parPow s).par (G.parPow t), q', v, hq', by simpa using hε, hq'0, hv0, ?_⟩
+    simpa [SPGraph.toTTG, SPGraph.parPow_toTTG] using hZ
+
+/-! ### Section 4A: Chromatic identity at `v = -1` and Region VII (`K_n - e`) -/
+
+lemma sum_powerset_neg_one_pow {α : Type*} [DecidableEq α] (T : Finset α) :
+    (∑ S ∈ T.powerset, (-1 : ℝ) ^ S.card) = if T = ∅ then 1 else 0 := by
+  induction T using Finset.induction_on with
+  | empty => simp
+  | @insert a s ha ih =>
+    rw [Finset.powerset_insert, Finset.sum_union]
+    · rw [Finset.sum_image]
+      · have hneg : (∑ x ∈ s.powerset, (-1 : ℝ) ^ (insert a x).card) =
+            -(∑ x ∈ s.powerset, (-1 : ℝ) ^ x.card) := by
+          rw [← Finset.sum_neg_distrib]
+          apply Finset.sum_congr rfl
+          intro x hx
+          have hax : a ∉ x := fun h => ha (Finset.mem_powerset.mp hx h)
+          rw [Finset.card_insert_of_notMem hax, pow_succ]; ring
+        rw [hneg, add_neg_cancel, if_neg (Finset.insert_ne_empty a s)]
+      · intro S1 hS1 S2 hS2 heq
+        have h1 : a ∉ S1 := fun h => ha (Finset.mem_powerset.mp hS1 h)
+        have h2 : a ∉ S2 := fun h => ha (Finset.mem_powerset.mp hS2 h)
+        have := congrArg (fun X => X.erase a) heq
+        simpa [Finset.erase_insert h1, Finset.erase_insert h2] using this
+    · rw [Finset.disjoint_left]
+      intro S hS1 hS2
+      rcases Finset.mem_image.mp hS2 with ⟨S', _, rfl⟩
+      exact ha (Finset.mem_powerset.mp hS1 (Finset.mem_insert_self a S'))
+
+lemma randomCluster_neg_one_nat {V E : Type} [Fintype V] [Fintype E]
+    [DecidableEq V] [DecidableEq E]
+    (a b : E → V) (hL : ∀ e, a e ≠ b e) (k : ℕ) :
+    (∑ S ∈ (Finset.univ : Finset E).powerset, (k : ℝ) ^ gComp a b S * (-1 : ℝ) ^ S.card) =
+      ((Finset.univ.filter (fun c : V → Fin k => ∀ e : E, c (a e) ≠ c (b e))).card : ℝ) := by
+  classical
+  have hcomp_card : ∀ S : Finset E,
+      (k : ℝ) ^ gComp a b S =
+        ((Finset.univ.filter (fun c : V → Fin k => ∀ e ∈ S, c (a e) = c (b e))).card : ℝ) := by
+    intro S
+    let G := edgeGraph a b S
+    let e : (G.ConnectedComponent → Fin k) ≃ {c : V → Fin k // ∀ i ∈ S, c (a i) = c (b i)} :=
+      { toFun := fun f => ⟨fun v => f (G.connectedComponentMk v), fun i hi => by
+          have hadj : G.Adj (a i) (b i) := by
+            simp only [G, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+            exact ⟨⟨i, hi, rfl⟩, hL i⟩
+          dsimp only
+          rw [SimpleGraph.ConnectedComponent.sound hadj.reachable]⟩
+        invFun := fun ⟨c, hc⟩ => Quot.lift c (fun u w hr => by
+          obtain ⟨walk⟩ := hr
+          induction walk with
+          | nil => rfl
+          | @cons p1 p2 p3 h12 _ ih =>
+            rw [← ih]
+            simp only [G, edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq] at h12
+            rcases h12.1 with ⟨i, hi, heq⟩
+            rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+            · exact hc i hi
+            · exact (hc i hi).symm)
+        left_inv := fun f => by
+          ext comp
+          induction comp using SimpleGraph.ConnectedComponent.ind with
+          | h v => rfl
+        right_inv := fun ⟨c, hc⟩ => rfl }
+    have hc1 : (Finset.univ.filter (fun c : V → Fin k => ∀ i ∈ S, c (a i) = c (b i))).card =
+        Fintype.card {c : V → Fin k // ∀ i ∈ S, c (a i) = c (b i)} := by
+      rw [Fintype.card_subtype]
+    rw [hc1, ← Fintype.card_congr e, Fintype.card_fun, Fintype.card_fin]
+    simp only [gComp, Nat.card_eq_fintype_card, Nat.cast_pow]; rfl
+  calc
+    (∑ S ∈ (Finset.univ : Finset E).powerset, (k : ℝ) ^ gComp a b S * (-1 : ℝ) ^ S.card)
+        = ∑ S ∈ (Finset.univ : Finset E).powerset,
+            (∑ _c ∈ Finset.univ.filter (fun c : V → Fin k => ∀ e ∈ S, c (a e) = c (b e)),
+              (-1 : ℝ) ^ S.card) := by
+          apply Finset.sum_congr rfl
+          intro S _
+          rw [hcomp_card S, Finset.sum_const, nsmul_eq_mul]
+    _ = ∑ S ∈ (Finset.univ : Finset E).powerset,
+          ∑ c : V → Fin k,
+            if ∀ e ∈ S, c (a e) = c (b e) then (-1 : ℝ) ^ S.card else 0 := by
+          apply Finset.sum_congr rfl
+          intro S _
+          rw [Finset.sum_filter]
+    _ = ∑ c : V → Fin k,
+          ∑ S ∈ (Finset.univ : Finset E).powerset,
+            if ∀ e ∈ S, c (a e) = c (b e) then (-1 : ℝ) ^ S.card else 0 := Finset.sum_comm
+    _ = ∑ c : V → Fin k,
+          ∑ S ∈ (Finset.univ.filter (fun e : E => c (a e) = c (b e))).powerset,
+            (-1 : ℝ) ^ S.card := by
+          apply Finset.sum_congr rfl
+          intro c _
+          rw [← Finset.sum_filter]
+          congr 1
+          ext S
+          simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_iff, Finset.mem_univ,
+            true_and]
+          tauto
+    _ = ∑ c : V → Fin k,
+          if (Finset.univ.filter (fun e : E => c (a e) = c (b e))) = ∅ then (1 : ℝ) else 0 := by
+          apply Finset.sum_congr rfl
+          intro c _
+          exact sum_powerset_neg_one_pow _
+    _ = ((Finset.univ.filter (fun c : V → Fin k => ∀ e : E, c (a e) ≠ c (b e))).card : ℝ) := by
+          have heq : ∀ c : V → Fin k,
+              (Finset.univ.filter (fun e : E => c (a e) = c (b e)) = ∅) ↔
+                (∀ e : E, c (a e) ≠ c (b e)) := fun c => by
+            rw [Finset.eq_empty_iff_forall_notMem]
+            simp
+          simp only [heq, Finset.sum_boole]
+
+def KnMinusEdge (n : ℕ) (hn : 2 ≤ n) : TTG where
+  V := Fin n
+  E := {p : Fin n × Fin n // p.1 < p.2 ∧ ¬ (p.1.1 = 0 ∧ p.2.1 = 1)}
+  a e := e.1.1
+  b e := e.1.2
+  x := ⟨0, by omega⟩
+  y := ⟨1, by omega⟩
+  hxy h := by have := congrArg Fin.val h; norm_num at this
+
+lemma KnMinusEdge_good (n : ℕ) (hn : 2 ≤ n) : (KnMinusEdge n hn).Good := by
+  refine ⟨fun e => ne_of_lt (α := Fin n) e.2.1, fun e h => ?_⟩
+  rcases Sym2.eq_iff.mp h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · exact e.2.2 ⟨congrArg Fin.val h1, congrArg Fin.val h2⟩
+  · have hlt : e.1.1.1 < e.1.2.1 := e.2.1
+    have h1' : e.1.1.1 = 1 := congrArg Fin.val h1
+    have h2' : e.1.2.1 = 0 := congrArg Fin.val h2
+    omega
+
+lemma KnMinusEdge_identify_loopless (n : ℕ) (hn : 2 ≤ n) :
+    (KnMinusEdge n hn).identify.Loopless := by
+  intro e h
+  change (if e.1.1 = ⟨1, by omega⟩ then ⟨0, by omega⟩ else e.1.1) =
+    (if e.1.2 = ⟨1, by omega⟩ then ⟨0, by omega⟩ else e.1.2) at h
+  have hlt : e.1.1.1 < e.1.2.1 := e.2.1
+  split_ifs at h with h1 h2 h2
+  · have h1' : e.1.1.1 = 1 := congrArg Fin.val h1
+    have h2' : e.1.2.1 = 1 := congrArg Fin.val h2
+    omega
+  · have h1' : e.1.1.1 = 1 := congrArg Fin.val h1
+    have h2' : e.1.2.1 = 0 := (congrArg Fin.val h).symm
+    omega
+  · have h1' : e.1.1.1 = 0 := congrArg Fin.val h
+    have h2' : e.1.2.1 = 1 := congrArg Fin.val h2
+    exact e.2.2 ⟨h1', h2'⟩
+  · exact absurd (congrArg Fin.val h) (by omega)
+
+lemma card_injective_fin (n k : ℕ) :
+    (Finset.univ.filter (fun c : Fin n → Fin k => Function.Injective c)).card =
+      k.descFactorial n := by
+  classical
+  have h1 : (Finset.univ.filter (fun c : Fin n → Fin k => Function.Injective c)).card =
+      Fintype.card (Fin n ↪ Fin k) := by
+    let e : (Fin n ↪ Fin k) ≃ {c : Fin n → Fin k // Function.Injective c} :=
+      ⟨fun f => ⟨f, f.injective⟩, fun ⟨f, hf⟩ => ⟨f, hf⟩, fun _ => rfl, fun _ => rfl⟩
+    rw [Fintype.card_congr e, Fintype.card_subtype]
+  rw [h1, Fintype.card_embedding_eq, Fintype.card_fin, Fintype.card_fin]
+
+lemma descFactorial_cast_real (k n : ℕ) :
+    ((k.descFactorial n : ℕ) : ℝ) = ∏ i ∈ Finset.range n, ((k : ℝ) - (i : ℝ)) := by
+  induction n with
+  | zero => simp
+  | succ m ih =>
+    rw [Nat.descFactorial_succ, Finset.prod_range_succ, Nat.cast_mul, ih]
+    by_cases hkm : m ≤ k
+    · rw [Nat.cast_sub hkm]; ring
+    · have hlt : k < m := not_le.mp hkm
+      have h0 : ∏ i ∈ Finset.range m, ((k : ℝ) - (i : ℝ)) = 0 :=
+        Finset.prod_eq_zero (Finset.mem_range.mpr hlt) (sub_self _)
+      rw [h0, mul_zero, zero_mul]
+
+lemma KnMinusEdge_Z_neg_one (n : ℕ) (hn : 3 ≤ n) (q : ℝ) :
+    (KnMinusEdge n (by omega)).Z q (-1) =
+      (q - (n : ℝ) + 2) * ∏ i ∈ Finset.range (n - 1), (q - (i : ℝ)) ∧
+    (KnMinusEdge n (by omega)).identify.Z q (-1) =
+      q * ∏ i ∈ Finset.range (n - 1), (q - (i : ℝ)) := by
+  classical
+  let Γ := KnMinusEdge n (by omega)
+  have hpoly_eq : ∀ (P Q : Polynomial ℝ), (∀ k : ℕ, P.eval (k : ℝ) = Q.eval (k : ℝ)) →
+      ∀ r : ℝ, P.eval r = Q.eval r := by
+    intro P Q h r
+    have hinf : {x : ℝ | (P - Q).IsRoot x}.Infinite := by
+      refine (Set.infinite_range_of_injective Nat.cast_injective).mono ?_
+      rintro x ⟨k, rfl⟩
+      simp [Polynomial.IsRoot, h k]
+    have h0 := Polynomial.eq_zero_of_infinite_isRoot (P - Q) hinf
+    have he := congrArg (Polynomial.eval r) h0
+    simp only [Polynomial.eval_sub, Polynomial.eval_zero] at he
+    linarith
+  have hZ_poly : ∀ (F : TTG), ∃ P : Polynomial ℝ, ∀ r : ℝ, P.eval r = F.Z r (-1) := fun F => by
+    refine ⟨∑ S ∈ (Finset.univ : Finset F.E).powerset,
+      Polynomial.C ((-1 : ℝ) ^ S.card) * Polynomial.X ^ gComp F.a F.b S, fun r => ?_⟩
+    simp [TTG.Z, Polynomial.eval_finsetSum, mul_comm]
+  let Pprod : Polynomial ℝ := ∏ i ∈ Finset.range (n - 1), (Polynomial.X - Polynomial.C (i : ℝ))
+  have hPprod_eval : ∀ r : ℝ, Pprod.eval r = ∏ i ∈ Finset.range (n - 1), (r - (i : ℝ)) := fun r => by
+    simp [Pprod, Polynomial.eval_prod]
+  let P1 : Polynomial ℝ := (Polynomial.X - Polynomial.C (n : ℝ) + Polynomial.C 2) * Pprod
+  let P2 : Polynomial ℝ := Polynomial.X * Pprod
+  have hkn_nat : ∀ k : ℕ,
+      Γ.Z (k : ℝ) (-1) = ((k : ℝ) - (n : ℝ) + 2) * ∏ i ∈ Finset.range (n - 1), ((k : ℝ) - (i : ℝ)) := by
+    intro k
+    change (∑ S ∈ (Finset.univ : Finset Γ.E).powerset,
+      (k : ℝ) ^ gComp Γ.a Γ.b S * (-1 : ℝ) ^ S.card) = _
+    rw [randomCluster_neg_one_nat Γ.a Γ.b (KnMinusEdge_good n (by omega)).1 k]
+    let goodC := Finset.univ.filter (fun c : Fin n → Fin k => ∀ e : Γ.E, c (Γ.a e) ≠ c (Γ.b e))
+    have hsplit : goodC.card =
+        (goodC.filter (fun c => c ⟨0, by omega⟩ ≠ c ⟨1, by omega⟩)).card +
+        (goodC.filter (fun c => c ⟨0, by omega⟩ = c ⟨1, by omega⟩)).card := by
+      rw [← Finset.card_union_of_disjoint]
+      · congr 1; ext c; simp only [Finset.mem_union, Finset.mem_filter]; tauto
+      · rw [Finset.disjoint_left]; intro c h1 h2
+        exact (Finset.mem_filter.mp h1).2 (Finset.mem_filter.mp h2).2
+    have hne_card : (goodC.filter (fun c => c ⟨0, by omega⟩ ≠ c ⟨1, by omega⟩)).card =
+        k.descFactorial n := by
+      rw [← card_injective_fin n k]
+      congr 1; ext c
+      simp only [goodC, Finset.mem_filter, Finset.mem_univ, true_and]
+      constructor
+      · rintro ⟨hc, h01⟩ i j hij
+        by_contra hne
+        rcases lt_or_gt_of_ne hne with hlt | hgt
+        · by_cases hp : i.1 = 0 ∧ j.1 = 1
+          · have hi : i = ⟨0, by omega⟩ := Fin.ext hp.1
+            have hj : j = ⟨1, by omega⟩ := Fin.ext hp.2
+            exact h01 (by rw [← hi, ← hj]; exact hij)
+          · exact hc ⟨(i, j), hlt, hp⟩ hij
+        · by_cases hp : j.1 = 0 ∧ i.1 = 1
+          · have hj : j = ⟨0, by omega⟩ := Fin.ext hp.1
+            have hi : i = ⟨1, by omega⟩ := Fin.ext hp.2
+            exact h01 (by rw [← hj, ← hi]; exact hij.symm)
+          · exact hc ⟨(j, i), hgt, hp⟩ hij.symm
+      · intro hinj
+        exact ⟨fun e h => ne_of_lt e.2.1 (hinj h), fun h => by
+          have := congrArg Fin.val (hinj h); norm_num at this⟩
+    have heq_card : (goodC.filter (fun c => c ⟨0, by omega⟩ = c ⟨1, by omega⟩)).card =
+        k.descFactorial (n - 1) := by
+      rw [← card_injective_fin (n - 1) k]
+      refine Finset.card_bij (fun c _ => fun i : Fin (n - 1) => c ⟨i.1 + 1, by omega⟩) ?_ ?_ ?_
+      · intro c hc
+        simp only [goodC, Finset.mem_filter, Finset.mem_univ, true_and] at hc ⊢
+        intro i j hij
+        by_contra hne
+        rcases lt_or_gt_of_ne hne with hlt | hgt
+        · exact hc.1 ⟨(⟨i.1 + 1, by omega⟩, ⟨j.1 + 1, by omega⟩),
+            Fin.lt_def.mpr (by dsimp only; omega), by dsimp only; omega⟩ hij
+        · exact hc.1 ⟨(⟨j.1 + 1, by omega⟩, ⟨i.1 + 1, by omega⟩),
+            Fin.lt_def.mpr (by dsimp only; omega), by dsimp only; omega⟩ hij.symm
+      · intro c1 hc1 c2 hc2 hfun
+        simp only [goodC, Finset.mem_filter, Finset.mem_univ, true_and] at hc1 hc2
+        funext i
+        by_cases hi0 : i.1 = 0
+        · have hi : i = ⟨0, by omega⟩ := Fin.ext hi0
+          rw [hi, hc1.2, hc2.2]
+          exact congrFun hfun ⟨0, by omega⟩
+        · have h := congrFun hfun ⟨i.1 - 1, by omega⟩
+          have hi : (⟨i.1 - 1 + 1, by omega⟩ : Fin n) = i := Fin.ext (by dsimp only; omega)
+          rwa [hi] at h
+      · intro f hf
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hf
+        let c : Fin n → Fin k := fun i =>
+          if h0 : i.1 = 0 then f ⟨0, by omega⟩ else f ⟨i.1 - 1, by omega⟩
+        refine ⟨c, ?_, ?_⟩
+        · simp only [goodC, Finset.mem_filter, Finset.mem_univ, true_and]
+          refine ⟨fun e heq => ?_, by simp [c]⟩
+          change c e.1.1 = c e.1.2 at heq
+          have hlt : e.1.1.1 < e.1.2.1 := e.2.1
+          have h2ne : e.1.2.1 ≠ 0 := by omega
+          by_cases h10 : e.1.1.1 = 0
+          · simp only [c, dif_pos h10, dif_neg h2ne] at heq
+            have h0eq := congrArg Fin.val (hf heq)
+            simp only at h0eq
+            exact e.2.2 ⟨h10, by omega⟩
+          · simp only [c, dif_neg h10, dif_neg h2ne] at heq
+            have h0eq := congrArg Fin.val (hf heq)
+            simp only at h0eq
+            omega
+        · ext i; simp [c]
+    change (goodC.card : ℝ) = _
+    rw [show (goodC.card : ℝ) = ((k.descFactorial n : ℕ) : ℝ) + ((k.descFactorial (n - 1) : ℕ) : ℝ) by
+      exact_mod_cast (by rw [hsplit, hne_card, heq_card])]
+    rw [descFactorial_cast_real k n, descFactorial_cast_real k (n - 1)]
+    have hsplit_prod : ∏ i ∈ Finset.range n, ((k : ℝ) - (i : ℝ)) =
+        (∏ i ∈ Finset.range (n - 1), ((k : ℝ) - (i : ℝ))) * ((k : ℝ) - ((n - 1 : ℕ) : ℝ)) := by
+      conv_lhs => rw [show n = (n - 1) + 1 by omega, Finset.prod_range_succ]
+    rw [hsplit_prod, Nat.cast_sub (by omega : 1 ≤ n), Nat.cast_one]
     ring
-  have hR_coeff : R.coeff N = 0 := by rw [hR0, Polynomial.coeff_zero]
-  have hR_coeff' : R.coeff N = α * P.leadingCoeff * Q.leadingCoeff *
-      (1 - C * ((P.natDegree : ℝ) - (Q.natDegree : ℝ))) := by
-    dsimp [R]
-    rw [Polynomial.coeff_sub, hcoeff1, hcoeff2]
-    ring
-  rw [hR_coeff] at hR_coeff'
-  have hlc_ne : α * P.leadingCoeff * Q.leadingCoeff ≠ 0 :=
-    mul_ne_zero (mul_ne_zero hα (Polynomial.leadingCoeff_ne_zero.mpr hP_ne))
-      (Polynomial.leadingCoeff_ne_zero.mpr hQ_ne)
-  have h1eq : 1 - C * ((P.natDegree : ℝ) - (Q.natDegree : ℝ)) = 0 := by
-    rcases mul_eq_zero.mp hR_coeff'.symm with h | h
-    · exact absurd h hlc_ne
-    · exact h
-  have hdiff_pos : (0 : ℝ) < (P.natDegree : ℝ) - (Q.natDegree : ℝ) := by
-    have : (Q.natDegree : ℝ) < (P.natDegree : ℝ) := Nat.cast_lt.mpr hp_gt_d
+  have hid_nat : ∀ k : ℕ,
+      Γ.identify.Z (k : ℝ) (-1) = (k : ℝ) * ∏ i ∈ Finset.range (n - 1), ((k : ℝ) - (i : ℝ)) := by
+    intro k
+    change (∑ S ∈ (Finset.univ : Finset Γ.identify.E).powerset,
+      (k : ℝ) ^ gComp Γ.identify.a Γ.identify.b S * (-1 : ℝ) ^ S.card) = _
+    rw [randomCluster_neg_one_nat Γ.identify.a Γ.identify.b (KnMinusEdge_identify_loopless n (by omega)) k]
+    let goodI := Finset.univ.filter
+      (fun c : Fin n → Fin k => ∀ e : Γ.E, c (Γ.identify.a e) ≠ c (Γ.identify.b e))
+    have hcardI : goodI.card = k * k.descFactorial (n - 1) := by
+      have hprod : ((Finset.univ : Finset (Fin k)) ×ˢ
+          (Finset.univ.filter (fun c : Fin (n - 1) → Fin k => Function.Injective c))).card =
+          k * k.descFactorial (n - 1) := by
+        rw [Finset.card_product, Finset.card_univ, Fintype.card_fin, card_injective_fin]
+      rw [← hprod]
+      refine Finset.card_bij
+        (fun c _ => (c ⟨1, by omega⟩, fun i : Fin (n - 1) =>
+          if h0 : i.1 = 0 then c ⟨0, by omega⟩ else c ⟨i.1 + 1, by omega⟩)) ?_ ?_ ?_
+      · intro c hc
+        simp only [goodI, Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_product] at hc ⊢
+        have hne_pair : ∀ (u w : Fin n), u < w → u ≠ ⟨1, by omega⟩ → w ≠ ⟨1, by omega⟩ → c u ≠ c w := by
+          intro u w hlt hu hw
+          have hnot01 : ¬ (u.1 = 0 ∧ w.1 = 1) := fun ⟨_, h1⟩ => hw (Fin.ext h1)
+          have he := hc (⟨(u, w), hlt, hnot01⟩ : Γ.E)
+          change c (if u = ⟨1, by omega⟩ then ⟨0, by omega⟩ else u) ≠
+            c (if w = ⟨1, by omega⟩ then ⟨0, by omega⟩ else w) at he
+          rwa [if_neg hu, if_neg hw] at he
+        intro i j hij
+        by_contra hne
+        rcases lt_or_gt_of_ne hne with hlt | hgt
+        · by_cases hi0 : i.1 = 0
+          · have hj0 : j.1 ≠ 0 := by omega
+            simp only [dif_pos hi0, dif_neg hj0] at hij
+            exact hne_pair ⟨0, by omega⟩ ⟨j.1 + 1, by omega⟩
+              (Fin.lt_def.mpr (by dsimp only; omega))
+              (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]; omega) hij
+          · have hj0 : j.1 ≠ 0 := by omega
+            simp only [dif_neg hi0, dif_neg hj0] at hij
+            exact hne_pair ⟨i.1 + 1, by omega⟩ ⟨j.1 + 1, by omega⟩
+              (Fin.lt_def.mpr (by dsimp only; omega))
+              (by simp [Fin.ext_iff]; omega) (by simp [Fin.ext_iff]; omega) hij
+        · by_cases hj0 : j.1 = 0
+          · have hi0 : i.1 ≠ 0 := by omega
+            simp only [dif_neg hi0, dif_pos hj0] at hij
+            exact hne_pair ⟨0, by omega⟩ ⟨i.1 + 1, by omega⟩
+              (Fin.lt_def.mpr (by dsimp only; omega))
+              (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]; omega) hij.symm
+          · have hi0 : i.1 ≠ 0 := by omega
+            simp only [dif_neg hi0, dif_neg hj0] at hij
+            exact hne_pair ⟨j.1 + 1, by omega⟩ ⟨i.1 + 1, by omega⟩
+              (Fin.lt_def.mpr (by dsimp only; omega))
+              (by simp [Fin.ext_iff]; omega) (by simp [Fin.ext_iff]; omega) hij.symm
+      · intro c1 _ c2 _ hpair
+        have h1 := congrArg Prod.fst hpair
+        have h2 := congrArg Prod.snd hpair
+        funext i
+        by_cases hi0 : i.1 = 0
+        · have hi : i = ⟨0, by omega⟩ := Fin.ext hi0
+          rw [hi]; simpa using congrFun h2 ⟨0, by omega⟩
+        · by_cases hi1 : i.1 = 1
+          · have hi : i = ⟨1, by omega⟩ := Fin.ext hi1
+            rw [hi]; exact h1
+          · have h := congrFun h2 ⟨i.1 - 1, by omega⟩
+            have hne0 : (⟨i.1 - 1, by omega⟩ : Fin (n - 1)).1 ≠ 0 := by dsimp only; omega
+            simp only [dif_neg hne0] at h
+            have hi : (⟨i.1 - 1 + 1, by omega⟩ : Fin n) = i := Fin.ext (by dsimp only; omega)
+            rwa [hi] at h
+      · rintro ⟨col1, f⟩ hf
+        simp only [Finset.mem_product, Finset.mem_univ, true_and, Finset.mem_filter] at hf
+        let c : Fin n → Fin k := fun i =>
+          if h0 : i.1 = 0 then f ⟨0, by omega⟩
+          else if h1 : i.1 = 1 then col1
+          else f ⟨i.1 - 1, by omega⟩
+        refine ⟨c, ?_, ?_⟩
+        · simp only [goodI, Finset.mem_filter, Finset.mem_univ, true_and]
+          intro e heq
+          have hlt : e.1.1.1 < e.1.2.1 := e.2.1
+          change c (if e.1.1 = ⟨1, by omega⟩ then ⟨0, by omega⟩ else e.1.1) =
+            c (if e.1.2 = ⟨1, by omega⟩ then ⟨0, by omega⟩ else e.1.2) at heq
+          have h2ne1 : e.1.2 ≠ ⟨1, by omega⟩ := by
+            intro h2
+            have h2v : e.1.2.1 = 1 := congrArg Fin.val h2
+            exact e.2.2 ⟨by omega, h2v⟩
+          have h2ne0 : e.1.2.1 ≠ 0 := by omega
+          have h2vne1 : e.1.2.1 ≠ 1 := fun h => h2ne1 (Fin.ext h)
+          rw [if_neg h2ne1] at heq
+          by_cases h11 : e.1.1 = ⟨1, by omega⟩
+          · rw [if_pos h11] at heq
+            simp only [c, ↓reduceDIte, dif_neg h2ne0, dif_neg h2vne1] at heq
+            have := congrArg Fin.val (hf heq)
+            simp only at this; omega
+          · rw [if_neg h11] at heq
+            have h1vne1 : e.1.1.1 ≠ 1 := fun h => h11 (Fin.ext h)
+            by_cases h10 : e.1.1.1 = 0
+            · simp only [c, dif_pos h10, dif_neg h2ne0, dif_neg h2vne1] at heq
+              have := congrArg Fin.val (hf heq)
+              simp only at this; omega
+            · simp only [c, dif_neg h10, dif_neg h1vne1, dif_neg h2ne0, dif_neg h2vne1] at heq
+              have := congrArg Fin.val (hf heq)
+              simp only at this; omega
+        · refine Prod.ext (by simp [c]) (funext fun i => ?_)
+          by_cases h0 : i.1 = 0
+          · simp only [dif_pos h0, c, ↓reduceDIte]
+            exact congrArg f (Fin.ext h0.symm)
+          · have hne0 : (⟨i.1 + 1, by omega⟩ : Fin n).1 ≠ 0 := by dsimp only; omega
+            have hne1 : (⟨i.1 + 1, by omega⟩ : Fin n).1 ≠ 1 := by dsimp only; omega
+            simp only [dif_neg h0, c, dif_neg hne0, dif_neg hne1]
+            exact congrArg f (Fin.ext (by dsimp only; omega))
+    change (goodI.card : ℝ) = _
+    rw [show (goodI.card : ℝ) = (k : ℝ) * ((k.descFactorial (n - 1) : ℕ) : ℝ) by
+      exact_mod_cast hcardI, descFactorial_cast_real k (n - 1)]
+  constructor
+  · rcases hZ_poly Γ with ⟨PZ, hPZ⟩
+    rw [← hPZ q]
+    have h1 := hpoly_eq PZ P1 (fun k => by
+      rw [hPZ, hkn_nat k]
+      simp [P1, hPprod_eval]) q
+    simpa [P1, hPprod_eval] using h1
+  · rcases hZ_poly Γ.identify with ⟨PI, hPI⟩
+    rw [← hPI q]
+    have h1 := hpoly_eq PI P2 (fun k => by
+      rw [hPI, hid_nat k]
+      simp [P2, hPprod_eval]) q
+    simpa [P2, hPprod_eval] using h1
+
+lemma KnMinusEdge_effWeight_neg_one {q : ℝ} (hq2 : 2 < q) (hni : ∀ k : ℕ, q ≠ (k : ℝ)) :
+    let n := Nat.floor q + 2
+    let Γ := KnMinusEdge n (by omega)
+    Γ.B q (-1) ≠ 0 ∧ Γ.A q (-1) / Γ.B q (-1) < -2 := by
+  intro n Γ
+  have hfl1 : (Nat.floor q : ℝ) ≤ q := Nat.floor_le (by linarith)
+  have hfl2 : q < (Nat.floor q : ℝ) + 1 := Nat.lt_floor_add_one q
+  have hfl_ge2 : 2 ≤ Nat.floor q := (Nat.le_floor_iff (by linarith)).mpr (by norm_num; linarith)
+  have hn4 : 4 ≤ n := by omega
+  have hq0 : q ≠ 0 := by linarith
+  have hq1 : q - 1 ≠ 0 := by linarith
+  obtain ⟨hZ, hId⟩ := KnMinusEdge_Z_neg_one n (by omega) q
+  rw [TTG.Z_eq] at hZ
+  rw [TTG.Z_identify] at hId
+  set P := ∏ i ∈ Finset.range (n - 1), (q - (i : ℝ))
+  have hP0 : P ≠ 0 := by
+    rw [Finset.prod_ne_zero_iff]
+    intro i _
+    exact sub_ne_zero.mpr (hni i)
+  have hEq1 : Γ.A q (-1) + q * Γ.B q (-1) = (q - (n : ℝ) + 2) * (P / q) := by
+    have : q * (Γ.A q (-1) + q * Γ.B q (-1)) = q * ((q - (n : ℝ) + 2) * (P / q)) := by
+      rw [hZ]; field_simp [hq0]
+    exact mul_left_cancel₀ hq0 this
+  have hEq2 : Γ.A q (-1) + Γ.B q (-1) = P / q := by
+    have : q ^ 2 * (Γ.A q (-1) + Γ.B q (-1)) = q ^ 2 * (P / q) := by
+      rw [hId]; field_simp [hq0]
+    exact mul_left_cancel₀ (pow_ne_zero 2 hq0) this
+  have hB : (q - 1) * Γ.B q (-1) = (q - (n : ℝ) + 1) * (P / q) := by linarith
+  have hA : (q - 1) * Γ.A q (-1) = ((n : ℝ) - 2) * (P / q) := by
+    have : (q - 1) * Γ.A q (-1) = q * (Γ.A q (-1) + Γ.B q (-1)) - (Γ.A q (-1) + q * Γ.B q (-1)) := by ring
+    rw [this, hEq1, hEq2]; ring
+  have hq_sub_n : -1 < q - (n : ℝ) + 1 ∧ q - (n : ℝ) + 1 < 0 := by
+    have hnc : (n : ℝ) = (Nat.floor q : ℝ) + 2 := by push_cast [n]; ring
+    have hq_gt : (Nat.floor q : ℝ) < q := lt_of_le_of_ne hfl1 (hni (Nat.floor q)).symm
+    constructor <;> linarith
+  have hBne : Γ.B q (-1) ≠ 0 := by
+    intro h0
+    rw [h0, mul_zero] at hB
+    have hprod_ne : (q - (n : ℝ) + 1) * (P / q) ≠ 0 :=
+      mul_ne_zero (ne_of_lt hq_sub_n.2) (div_ne_zero hP0 hq0)
+    exact hprod_ne hB.symm
+  refine ⟨hBne, ?_⟩
+  have hratio : Γ.A q (-1) / Γ.B q (-1) = ((n : ℝ) - 2) / (q - (n : ℝ) + 1) := by
+    have h1 : (q - 1) * Γ.A q (-1) / ((q - 1) * Γ.B q (-1)) = Γ.A q (-1) / Γ.B q (-1) :=
+      mul_div_mul_left _ _ hq1
+    rw [← h1, hA, hB, mul_div_mul_right _ _ (div_ne_zero hP0 hq0)]
+  rw [hratio, div_lt_iff_of_neg hq_sub_n.2]
+  have hn2 : (2 : ℝ) ≤ (n : ℝ) - 2 := by
+    have : (4 : ℝ) ≤ (n : ℝ) := by exact_mod_cast hn4
     linarith
   nlinarith
 
-lemma series_engine {q₀ v₀ ε : ℝ} (hε : 0 < ε) (hq0 : q₀ ≠ 0) (hq1 : q₀ ≠ 1) (hv0 : v₀ ≠ 0)
-    (F : TwoTerm) (hloop : F.Loopless) (hzs : F.zSame q₀ v₀ ≠ 0)
-    (hside : (1 < |1 + q₀ / v₀| ∧ 0 < |F.yEff q₀ v₀| ∧ |F.yEff q₀ v₀| < 1) ∨
-             (0 < |1 + q₀ / v₀| ∧ |1 + q₀ / v₀| < 1 ∧ 1 < |F.yEff q₀ v₀|))
-    (hsign : q₀ < 1 ∨ 1 + q₀ / v₀ < 0 ∨ F.yEff q₀ v₀ < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q₀| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v₀ = 0 := by
-  have hcont_zd : Continuous (fun q => F.zDiff q v₀) := F.continuous_zDiff_q v₀
-  have hcont_zs : Continuous (fun q => F.zSame q v₀) := F.continuous_zSame_q v₀
-  have hcont_ye : Continuous (fun q => 1 + q / v₀) :=
-    continuous_const.add (continuous_id.div_const v₀)
-  have hcont_yF : ContinuousAt (fun q => F.yEff q v₀) q₀ :=
-    (hcont_zs.continuousAt.add (continuousAt_id.mul hcont_zd.continuousAt)).div
-      hcont_zs.continuousAt hzs
-  have hye0 : 1 + q₀ / v₀ ≠ 0 := by
-    rcases hside with ⟨h, _, _⟩ | ⟨h, _, _⟩
-    · exact abs_pos.mp (lt_trans zero_lt_one h)
-    · exact abs_pos.mp h
-  have hyF0 : F.yEff q₀ v₀ ≠ 0 := by
-    rcases hside with ⟨_, h, _⟩ | ⟨_, _, h⟩
-    · exact abs_pos.mp h
-    · exact abs_pos.mp (lt_trans zero_lt_one h)
-  have hnum0 : F.zSame q₀ v₀ + q₀ * F.zDiff q₀ v₀ ≠ 0 := by
-    intro h; apply hyF0; unfold yEff; rw [h, zero_div]
-  have hopen_q : ∀ᶠ q in nhds q₀,
-      |q - q₀| < ε ∧ q ≠ 0 ∧ q ≠ 1 ∧ (q₀ < 1 → q < 1) ∧ (1 < q₀ → 1 < q) ∧
-      (1 + q / v₀ ≠ 0 ∧ F.zSame q v₀ ≠ 0 ∧ F.zSame q v₀ + q * F.zDiff q v₀ ≠ 0) ∧
-      ((1 + q₀ / v₀ < 0 → 1 + q / v₀ < 0) ∧ (F.yEff q₀ v₀ < 0 → F.yEff q v₀ < 0)) ∧
-      ((1 < |1 + q₀ / v₀| → 1 < |1 + q / v₀|) ∧
-       (0 < |1 + q₀ / v₀| ∧ |1 + q₀ / v₀| < 1 → 0 < |1 + q / v₀| ∧ |1 + q / v₀| < 1)) ∧
-      ((1 < |F.yEff q₀ v₀| → 1 < |F.yEff q v₀|) ∧
-       (0 < |F.yEff q₀ v₀| ∧ |F.yEff q₀ v₀| < 1 → 0 < |F.yEff q v₀| ∧ |F.yEff q v₀| < 1)) := by
-    have h1 : ∀ᶠ q in nhds q₀, |q - q₀| < ε := Metric.ball_mem_nhds q₀ hε
-    have h2 : ∀ᶠ q in nhds q₀, q ≠ 0 := isOpen_ne.mem_nhds hq0
-    have h3 : ∀ᶠ q in nhds q₀, q ≠ 1 := isOpen_ne.mem_nhds hq1
-    have h4 : ∀ᶠ q in nhds q₀, q₀ < 1 → q < 1 := by
-      by_cases h : q₀ < 1
-      · exact Filter.Eventually.mono (isOpen_Iio.mem_nhds (show q₀ ∈ Set.Iio 1 from h)) (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h5 : ∀ᶠ q in nhds q₀, 1 < q₀ → 1 < q := by
-      by_cases h : 1 < q₀
-      · exact Filter.Eventually.mono (isOpen_Ioi.mem_nhds (show q₀ ∈ Set.Ioi 1 from h)) (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h6a : ∀ᶠ q in nhds q₀, 1 + q / v₀ ≠ 0 := hcont_ye.continuousAt.eventually_ne hye0
-    have h6b : ∀ᶠ q in nhds q₀, F.zSame q v₀ ≠ 0 := hcont_zs.continuousAt.eventually_ne hzs
-    have h6c : ∀ᶠ q in nhds q₀, F.zSame q v₀ + q * F.zDiff q v₀ ≠ 0 :=
-      (hcont_zs.continuousAt.add (continuousAt_id.mul hcont_zd.continuousAt)).eventually_ne hnum0
-    have h7a : ∀ᶠ q in nhds q₀, 1 + q₀ / v₀ < 0 → 1 + q / v₀ < 0 := by
-      by_cases h : 1 + q₀ / v₀ < 0
-      · exact (hcont_ye.continuousAt.eventually (isOpen_Iio.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h7b : ∀ᶠ q in nhds q₀, F.yEff q₀ v₀ < 0 → F.yEff q v₀ < 0 := by
-      by_cases h : F.yEff q₀ v₀ < 0
-      · exact (hcont_yF.eventually (isOpen_Iio.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h8a : ∀ᶠ q in nhds q₀, 1 < |1 + q₀ / v₀| → 1 < |1 + q / v₀| := by
-      by_cases h : 1 < |1 + q₀ / v₀|
-      · exact ((continuous_abs.continuousAt.comp hcont_ye.continuousAt).eventually
-          (isOpen_Ioi.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h8b : ∀ᶠ q in nhds q₀, 0 < |1 + q₀ / v₀| ∧ |1 + q₀ / v₀| < 1 →
-        0 < |1 + q / v₀| ∧ |1 + q / v₀| < 1 := by
-      by_cases h : 0 < |1 + q₀ / v₀| ∧ |1 + q₀ / v₀| < 1
-      · exact ((continuous_abs.continuousAt.comp hcont_ye.continuousAt).eventually
-          (isOpen_Ioo.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h9a : ∀ᶠ q in nhds q₀, 1 < |F.yEff q₀ v₀| → 1 < |F.yEff q v₀| := by
-      by_cases h : 1 < |F.yEff q₀ v₀|
-      · exact ((continuous_abs.continuousAt.comp hcont_yF).eventually
-          (isOpen_Ioi.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    have h9b : ∀ᶠ q in nhds q₀, 0 < |F.yEff q₀ v₀| ∧ |F.yEff q₀ v₀| < 1 →
-        0 < |F.yEff q v₀| ∧ |F.yEff q v₀| < 1 := by
-      by_cases h : 0 < |F.yEff q₀ v₀| ∧ |F.yEff q₀ v₀| < 1
-      · exact ((continuous_abs.continuousAt.comp hcont_yF).eventually
-          (isOpen_Ioo.mem_nhds h)).mono (fun _ hq _ => hq)
-      · exact Filter.Eventually.of_forall (fun _ h' => absurd h' h)
-    filter_upwards [h1, h2, h3, h4, h5, h6a, h6b, h6c, h7a, h7b, h8a, h8b, h9a, h9b] with
-      q p1 p2 p3 p4 p5 p6a p6b p6c p7a p7b p8a p8b p9a p9b
-    exact ⟨p1, p2, p3, p4, p5, ⟨p6a, p6b, p6c⟩, ⟨p7a, p7b⟩, ⟨p8a, p8b⟩, ⟨p9a, p9b⟩⟩
-  rw [Metric.eventually_nhds_iff] at hopen_q
-  obtain ⟨δ₀, hδ₀, hball⟩ := hopen_q
-  let δ := δ₀ / 2
-  have hδ : 0 < δ := half_pos hδ₀
-  have hsub : ∀ q ∈ Set.Icc (q₀ - δ) (q₀ + δ), dist q q₀ < δ₀ := by
-    intro q ⟨h1, h2⟩
-    dsimp only [δ] at h1 h2
-    rw [Real.dist_eq, abs_lt]; constructor <;> linarith
-  obtain ⟨q_alt, hq_alt_mem, hq_alt_ne⟩ :=
-    series_ratio_not_const hδ hv0 F hloop hzs (fun q hq => (hball (hsub q hq)).2.2.2.2.2.1) hside
-  have hord : ∃ a₁ a₂ : ℝ, a₁ < a₂ ∧
-      Set.Icc a₁ a₂ ⊆ Set.Icc (q₀ - δ) (q₀ + δ) ∧
-      Real.log |1 + a₁ / v₀| / Real.log |F.yEff a₁ v₀| ≠
-      Real.log |1 + a₂ / v₀| / Real.log |F.yEff a₂ v₀| := by
-    have hq0_mem : q₀ ∈ Set.Icc (q₀ - δ) (q₀ + δ) := ⟨by linarith, by linarith⟩
-    rcases lt_or_gt_of_ne (show q_alt ≠ q₀ from fun h => hq_alt_ne (h ▸ rfl)) with hlt | hgt
-    · exact ⟨q_alt, q₀, hlt, Set.Icc_subset_Icc hq_alt_mem.1 hq0_mem.2, hq_alt_ne⟩
-    · exact ⟨q₀, q_alt, hgt, Set.Icc_subset_Icc hq0_mem.1 hq_alt_mem.2, hq_alt_ne.symm⟩
-  obtain ⟨a₁, a₂, ha_lt, ha_sub, ha_ne⟩ := hord
-  have hmem_ball : ∀ q ∈ Set.Icc a₁ a₂, dist q q₀ < δ₀ := fun q hq => hsub q (ha_sub hq)
-  have hcont_yF_on : ContinuousOn (fun q => F.yEff q v₀) (Set.Icc a₁ a₂) :=
-    (hcont_zs.continuousOn.add (continuousOn_id.mul hcont_zd.continuousOn)).div
-      hcont_zs.continuousOn (fun q hq => (hball (hmem_ball q hq)).2.2.2.2.2.1.2.1)
-  have hcont_c : ContinuousOn (fun q => |1 - q|) (Set.Icc a₁ a₂) :=
-    continuous_abs.comp_continuousOn (continuousOn_const.sub continuousOn_id)
-  have hc_pos : ∀ q ∈ Set.Icc a₁ a₂, 0 < |1 - q| := fun q hq =>
-    abs_pos.mpr (sub_ne_zero.mpr ((hball (hmem_ball q hq)).2.2.1).symm)
-  have hbuild : ∀ (se sF : ℕ) (q' : ℝ),
-      1 ≤ se → 1 ≤ sF → q' ∈ Set.Icc a₁ a₂ →
-      (1 + q' / v₀) ^ se * (F.yEff q' v₀) ^ sF = 1 - q' →
-      ∃ (n m : ℕ) (a b : Fin m → Fin n) (q'' : ℝ),
-        |q'' - q₀| < ε ∧ q'' ≠ 0 ∧ randomCluster a b q'' v₀ = 0 := by
-    intro se sF q' hse hsF hq' heq
-    let G := series (serPow singleEdge (se - 1)) (serPow F (sF - 1))
-    have hzs_q := (hball (hmem_ball q' hq')).2.2.2.2.2.1.2.1
-    have hq'_ne := (hball (hmem_ball q' hq')).2.1
-    have hclose : rc G.closeA G.closeB q' v₀ = 0 := by
-      rw [rc_close]
-      have h1 : G.zSame q' v₀ = v₀ ^ se * (F.zSame q' v₀) ^ sF := by
-        simp only [G, series_zSame, serPow_zSame, singleEdge_zSame,
-          Nat.sub_add_cancel hse, Nat.sub_add_cancel hsF]
-      have h2 : G.zSame q' v₀ + q' * G.zDiff q' v₀ =
-          (v₀ + q') ^ se * (F.zSame q' v₀ + q' * F.zDiff q' v₀) ^ sF := by
-        simp only [G, series_zSame_add_q_zDiff, serPow_zSame_add_q_zDiff, singleEdge_zSame,
-          singleEdge_zDiff, Nat.sub_add_cancel hse, Nat.sub_add_cancel hsF, mul_one]
-      have h3 : v₀ + q' = v₀ * (1 + q' / v₀) := by field_simp [hv0]
-      have h4 : F.zSame q' v₀ + q' * F.zDiff q' v₀ = F.zSame q' v₀ * F.yEff q' v₀ := by
-        unfold yEff; field_simp [hzs_q]
-      rw [h3, h4, mul_pow, mul_pow] at h2
-      have h5 : q' * (G.zSame q' v₀ + G.zDiff q' v₀) =
-          v₀ ^ se * (F.zSame q' v₀) ^ sF * ((1 + q' / v₀) ^ se * (F.yEff q' v₀) ^ sF + (q' - 1)) := by
-        have : q' * G.zDiff q' v₀ =
-            v₀ ^ se * (1 + q' / v₀) ^ se * (F.zSame q' v₀ ^ sF * F.yEff q' v₀ ^ sF) -
-            G.zSame q' v₀ := by linarith
-        calc
-          q' * (G.zSame q' v₀ + G.zDiff q' v₀) = q' * G.zSame q' v₀ + q' * G.zDiff q' v₀ := by ring
-          _ = q' * G.zSame q' v₀ + (v₀ ^ se * (1 + q' / v₀) ^ se *
-              (F.zSame q' v₀ ^ sF * F.yEff q' v₀ ^ sF) - G.zSame q' v₀) := by rw [this]
-          _ = v₀ ^ se * (F.zSame q' v₀) ^ sF *
-              ((1 + q' / v₀) ^ se * (F.yEff q' v₀) ^ sF + (q' - 1)) := by rw [h1]; ring
-      rw [h5, heq]; ring
-    obtain ⟨n, m, a, b, hab⟩ := rc_exists_fin G.closeA G.closeB q' v₀
-    refine ⟨n, m, a, b, q', (hball (hmem_ball q' hq')).1, hq'_ne, ?_⟩
-    rw [hab, hclose]
-  let pe : Bool := decide (1 < q₀ ∧ 1 + q₀ / v₀ < 0)
-  let pF : Bool := decide (1 < q₀ ∧ ¬ (1 + q₀ / v₀ < 0))
-  have hsign_prod : ∀ (se sF : ℕ) (q' : ℝ), q' ∈ Set.Icc a₁ a₂ →
-      (se % 2 = if pe then 1 else 0) →
-      (sF % 2 = if pF then 1 else 0) →
-      |1 + q' / v₀| ^ se * |F.yEff q' v₀| ^ sF = |1 - q'| →
-      (1 + q' / v₀) ^ se * (F.yEff q' v₀) ^ sF = 1 - q' := by
-    intro se sF q' hq' hpe hpF hmag
-    have hpow_even : ∀ (x : ℝ) (k : ℕ), k % 2 = 0 → x ^ k = |x| ^ k := by
-      intro x k hk
-      obtain ⟨m, rfl⟩ := Nat.dvd_of_mod_eq_zero hk
-      rw [pow_mul, pow_mul, sq_abs]
-    have hpow_odd_neg : ∀ (x : ℝ) (k : ℕ), k % 2 = 1 → x < 0 → x ^ k = -(|x| ^ k) := by
-      intro x k hk hx
-      rw [abs_of_neg hx, neg_pow]
-      have hneg1 : (-1 : ℝ) ^ k = -1 := by
-        obtain ⟨m, rfl⟩ : ∃ m, k = 2 * m + 1 := ⟨k / 2, by omega⟩
-        rw [pow_succ, pow_mul]; norm_num
-      rw [hneg1]; ring
-    by_cases hlt1 : q₀ < 1
-    · have hq'1 : q' < 1 := (hball (hmem_ball q' hq')).2.2.2.1 hlt1
-      have hpe0 : se % 2 = 0 := by simp [pe, not_lt.mpr (le_of_lt hlt1)] at hpe; exact hpe
-      have hpF0 : sF % 2 = 0 := by simp [pF, not_lt.mpr (le_of_lt hlt1)] at hpF; exact hpF
-      rw [hpow_even _ _ hpe0, hpow_even _ _ hpF0, hmag, abs_of_pos (sub_pos.mpr hq'1)]
-    · have hgt1 : 1 < q₀ := lt_of_le_of_ne (not_lt.mp hlt1) hq1.symm
-      have hq'1 : 1 < q' := (hball (hmem_ball q' hq')).2.2.2.2.1 hgt1
-      by_cases hve : 1 + q₀ / v₀ < 0
-      · have hve_q : 1 + q' / v₀ < 0 := (hball (hmem_ball q' hq')).2.2.2.2.2.2.1.1 hve
-        have hpe1 : se % 2 = 1 := by simp [pe, hgt1, hve] at hpe; exact hpe
-        have hpF0 : sF % 2 = 0 := by simp [pF, hve] at hpF; exact hpF
-        rw [hpow_odd_neg _ _ hpe1 hve_q, hpow_even _ _ hpF0, neg_mul, hmag,
-          abs_of_neg (sub_neg.mpr hq'1), neg_neg]
-      · have hyF_neg : F.yEff q₀ v₀ < 0 := by
-          rcases hsign with h | h | h
-          · exact absurd h hlt1
-          · exact absurd h hve
-          · exact h
-        have hyF_q : F.yEff q' v₀ < 0 := (hball (hmem_ball q' hq')).2.2.2.2.2.2.1.2 hyF_neg
-        have hpe0 : se % 2 = 0 := by simp [pe, hve] at hpe; exact hpe
-        have hpF1 : sF % 2 = 1 := by simp [pF, hgt1, hve] at hpF; exact hpF
-        rw [hpow_even _ _ hpe0, hpow_odd_neg _ _ hpF1 hyF_q, mul_neg, hmag,
-          abs_of_neg (sub_neg.mpr hq'1), neg_neg]
-  rcases hside with ⟨he_gt, hF_pos, hF_lt⟩ | ⟨he_pos, he_lt, hF_gt⟩
-  · have hratio : Real.log |1 + a₁ / v₀| / (-Real.log |F.yEff a₁ v₀|) ≠
-        Real.log |1 + a₂ / v₀| / (-Real.log |F.yEff a₂ v₀|) := by
-      intro h; apply ha_ne
-      rw [div_neg, div_neg, neg_inj] at h; exact h
-    obtain ⟨se, sF, q', hse, hsF, hpe, hpF, hq', hmag⟩ :=
-      exists_zero_of_ratio_ne ha_lt (continuous_abs.comp_continuousOn hcont_ye.continuousOn)
-        (continuous_abs.comp_continuousOn hcont_yF_on) hcont_c
-        (fun q hq => (hball (hmem_ball q hq)).2.2.2.2.2.2.2.1.1 he_gt)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩).1)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.2.2 ⟨hF_pos, hF_lt⟩).2)
-        hc_pos hratio pe pF
-    exact hbuild se sF q' hse hsF hq' (hsign_prod se sF q' hq' hpe hpF hmag)
-  · have hratio : Real.log |F.yEff a₁ v₀| / (-Real.log |1 + a₁ / v₀|) ≠
-        Real.log |F.yEff a₂ v₀| / (-Real.log |1 + a₂ / v₀|) := by
-      intro h; apply ha_ne
-      have h1 : Real.log |1 + a₁ / v₀| ≠ 0 :=
-        ne_of_lt (Real.log_neg
-          ((hball (hmem_ball a₁ ⟨le_refl _, le_of_lt ha_lt⟩)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).1
-          ((hball (hmem_ball a₁ ⟨le_refl _, le_of_lt ha_lt⟩)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).2)
-      have h2 : Real.log |1 + a₂ / v₀| ≠ 0 :=
-        ne_of_lt (Real.log_neg
-          ((hball (hmem_ball a₂ ⟨le_of_lt ha_lt, le_refl _⟩)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).1
-          ((hball (hmem_ball a₂ ⟨le_of_lt ha_lt, le_refl _⟩)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).2)
-      have h3 : Real.log |F.yEff a₁ v₀| ≠ 0 :=
-        ne_of_gt (Real.log_pos ((hball (hmem_ball a₁ ⟨le_refl _, le_of_lt ha_lt⟩)).2.2.2.2.2.2.2.2.1 hF_gt))
-      have h4 : Real.log |F.yEff a₂ v₀| ≠ 0 :=
-        ne_of_gt (Real.log_pos ((hball (hmem_ball a₂ ⟨le_of_lt ha_lt, le_refl _⟩)).2.2.2.2.2.2.2.2.1 hF_gt))
-      rw [div_neg, div_neg, neg_inj, div_eq_div_iff h1 h2] at h
-      rw [div_eq_div_iff h3 h4]
-      linarith
-    obtain ⟨sF, se, q', hsF, hse, hpF, hpe, hq', hmag⟩ :=
-      exists_zero_of_ratio_ne ha_lt (continuous_abs.comp_continuousOn hcont_yF_on)
-        (continuous_abs.comp_continuousOn hcont_ye.continuousOn) hcont_c
-        (fun q hq => (hball (hmem_ball q hq)).2.2.2.2.2.2.2.2.1 hF_gt)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).1)
-        (fun q hq => ((hball (hmem_ball q hq)).2.2.2.2.2.2.2.1.2 ⟨he_pos, he_lt⟩).2)
-        hc_pos hratio pF pe
-    rw [mul_comm] at hmag
-    exact hbuild se sF q' hse hsF hq' (hsign_prod se sF q' hq' hpe hpF hmag)
-
-/-! ## Section 3B: Complete graphs minus an edge and Petersen graph minus an edge -/
-
-lemma rc_neg_one_nat {V E : Type*} [Fintype V] [DecidableEq V] [Fintype E] [DecidableEq E]
-    (a b : E → V) (q : ℕ) :
-    rc a b (q : ℝ) (-1) =
-      (Fintype.card {c : V → Fin q // ∀ i : E, c (a i) ≠ c (b i)} : ℝ) := by
-  have hcomp_card : ∀ A : Finset E,
-      ((Fintype.card {c : V → Fin q // ∀ i ∈ A, c (a i) = c (b i)} : ℕ) : ℝ) =
-        (q : ℝ) ^ comp a b A := by
-    intro A
-    let gr := graphOf a b A
-    let e : {c : V → Fin q // ∀ i ∈ A, c (a i) = c (b i)} ≃ (gr.ConnectedComponent → Fin q) :=
-      { toFun := fun ⟨c, hc⟩ => Quot.lift c (by
-          intro u w ⟨p⟩
-          induction p with
-          | nil => rfl
-          | @cons x y _ hadj _ ih =>
-            rw [graphOf_adj] at hadj
-            rcases hadj with ⟨_, i, hi, hpair⟩
-            have hxy : c x = c y := by
-              rcases hpair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-              · exact hc i hi
-              · exact (hc i hi).symm
-            exact hxy.trans ih)
-        invFun := fun f => ⟨fun v => f (gr.connectedComponentMk v), by
-          intro i hi
-          by_cases heq : a i = b i
-          · rw [heq]
-          · apply congrArg f
-            exact SimpleGraph.ConnectedComponent.sound
-              ((graphOf_adj a b A (a i) (b i)).mpr ⟨heq, i, hi, Or.inl ⟨rfl, rfl⟩⟩).reachable⟩
-        left_inv := fun ⟨_, _⟩ => by ext v; rfl
-        right_inv := fun f => by
-          ext c
-          induction c using SimpleGraph.ConnectedComponent.ind with
-          | _ v => rfl }
-    rw [Fintype.card_congr e, Fintype.card_fun, Fintype.card_fin, comp, Nat.card_eq_fintype_card]
-    push_cast; rfl
-  have hswap : rc a b (q : ℝ) (-1) =
-      ∑ c : V → Fin q,
-        ∑ A ∈ ((Finset.univ : Finset E).filter (fun i => c (a i) = c (b i))).powerset,
-          (-1 : ℝ) ^ A.card := by
-    unfold rc
-    have h1 : ∀ A : Finset E,
-        (q : ℝ) ^ comp a b A * (-1 : ℝ) ^ A.card =
-          ∑ c : V → Fin q, if ∀ i ∈ A, c (a i) = c (b i) then (-1 : ℝ) ^ A.card else 0 := by
-      intro A
-      rw [← hcomp_card A, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const,
-        nsmul_eq_mul]
-      congr 1
-      norm_cast
-      rw [Fintype.card_subtype]
-    simp_rw [h1]
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl ?_
-    intro c _
-    rw [← Finset.sum_filter]
-    refine Finset.sum_congr ?_ (fun _ _ => rfl)
-    ext A
-    simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and]
-    constructor
-    · intro h i hi; exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, h i hi⟩
-    · intro h i hi; exact (Finset.mem_filter.mp (h hi)).2
-  rw [hswap]
-  have hinner : ∀ S : Finset E,
-      ∑ A ∈ S.powerset, (-1 : ℝ) ^ A.card = if S = ∅ then 1 else 0 := by
-    intro S
-    have hprod : ∏ _i ∈ S, (1 + (-1 : ℝ)) = ∑ A ∈ S.powerset, ∏ _i ∈ A, (-1 : ℝ) := by
-      simpa using Finset.prod_one_add (s := S) (f := fun _ : E => (-1 : ℝ))
-    have hsum_eq : ∑ A ∈ S.powerset, (-1 : ℝ) ^ A.card = ∏ _i ∈ S, (1 + (-1 : ℝ)) := by
-      rw [hprod]
-      refine Finset.sum_congr rfl ?_
-      intro A _; rw [Finset.prod_const]
-    rw [hsum_eq]
-    by_cases hS : S = ∅
-    · subst hS; simp
-    · simp only [hS, ↓reduceIte, add_neg_cancel]
-      obtain ⟨i₀, hi₀⟩ := Finset.nonempty_iff_ne_empty.mpr hS
-      exact Finset.prod_eq_zero hi₀ rfl
-  simp_rw [hinner]
-  have hfilt : (∑ c : V → Fin q,
-      if (Finset.univ : Finset E).filter (fun i => c (a i) = c (b i)) = ∅ then (1 : ℝ) else 0) =
-      (Fintype.card {c : V → Fin q // ∀ i : E, c (a i) ≠ c (b i)} : ℝ) := by
-    rw [Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul, mul_one]
-    norm_cast
-    rw [Fintype.card_subtype]
-    congr 1
-    ext c
-    simp [Finset.filter_eq_empty_iff]
-  exact hfilt
-
-abbrev completeMinusEdge (m : ℕ) (hm : 2 ≤ m) : TwoTerm where
-  V := Fin m
-  E := {p : Fin m × Fin m // p.1 < p.2 ∧ ¬ (p.1.1 = 0 ∧ p.2.1 = 1)}
-  a := fun p => p.1.1
-  b := fun p => p.1.2
-  s := ⟨0, by omega⟩
-  t := ⟨1, by omega⟩
-  hst := by intro h; simp [Fin.ext_iff] at h
-
-lemma completeMinusEdge_loopless (m : ℕ) (hm : 2 ≤ m) : (completeMinusEdge m hm).Loopless := by
-  intro ⟨⟨i, j⟩, hij, _⟩ hEq
-  exact ne_of_lt hij hEq
-
-lemma completeMinusEdge_noDirectEdge (m : ℕ) (hm : 2 ≤ m) :
-    (completeMinusEdge m hm).NoDirectEdge := by
-  rintro ⟨⟨i, j⟩, hij, hnot⟩ (⟨ha, hb⟩ | ⟨ha, hb⟩)
-  · exact hnot ⟨congrArg Fin.val ha, congrArg Fin.val hb⟩
-  · have h1 : i.1 = 1 := congrArg Fin.val ha
-    have h2 : j.1 = 0 := congrArg Fin.val hb
-    have hlt : i.1 < j.1 := hij
-    omega
-
-def fallPoly (k : ℕ) : Polynomial ℝ :=
-  ∏ i ∈ Finset.range k, (Polynomial.X - Polynomial.C (i : ℝ))
-
-lemma eval_fallPoly_nat (k q : ℕ) :
-    (fallPoly k).eval (q : ℝ) = (Nat.descFactorial q k : ℝ) := by
-  induction k with
-  | zero => simp [fallPoly]
-  | succ k ih =>
-    rw [fallPoly, Finset.prod_range_succ, Polynomial.eval_mul, ← fallPoly, ih,
-      Polynomial.eval_sub, Polynomial.eval_X, Polynomial.eval_C, Nat.descFactorial_succ]
-    by_cases hqk : k ≤ q
-    · push_cast [Nat.cast_sub hqk]; ring
-    · have h0 : Nat.descFactorial q k = 0 := Nat.descFactorial_eq_zero_iff_lt.mpr (by omega)
-      have h1 : q - k = 0 := by omega
-      rw [h0, h1]; simp
-
-lemma completeMinusEdge_formulas (m : ℕ) (hm : 2 ≤ m) (q : ℝ) :
-    q * (q - 1) * (completeMinusEdge m hm).zDiff q (-1) = (fallPoly m).eval q ∧
-    q * ((completeMinusEdge m hm).zSame q (-1) + (completeMinusEdge m hm).zDiff q (-1)) =
-      (fallPoly (m - 1)).eval q := by
-  let G := completeMinusEdge m hm
-  let P_close : Polynomial ℝ := Polynomial.X * (G.zSamePoly (-1) + G.zDiffPoly (-1)) - fallPoly (m - 1)
-  let P_diff : Polynomial ℝ :=
-    Polynomial.X * (Polynomial.X - 1) * G.zDiffPoly (-1) - fallPoly m
-  have hnat_close : ∀ n : ℕ, P_close.eval (n : ℝ) = 0 := by
-    intro n
-    simp only [P_close, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_add,
-      Polynomial.eval_X, eval_zSamePoly, eval_zDiffPoly, eval_fallPoly_nat]
-    rw [← rc_close, rc_neg_one_nat]
-    -- Bijection between proper colorings of G.close and embeddings {x : Fin m // x ≠ G.t} ↪ Fin n
-    let e : {c : G.closeV → Fin n // ∀ i : G.E, c (G.closeA i) ≠ c (G.closeB i)} ≃
-        (G.closeV ↪ Fin n) :=
-      { toFun := fun ⟨c, hc⟩ => ⟨c, by
-          intro ⟨x, hx⟩ ⟨y, hy⟩ hxy
-          by_contra hne
-          have hxy_ne : x ≠ y := fun h => hne (Subtype.ext h)
-          have hmap_x : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-          have hmap_y : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-          rcases lt_or_gt_of_ne hxy_ne with hlt | hgt
-          · have hnot01 : ¬ (x.1 = 0 ∧ y.1 = 1) := by
-              rintro ⟨_, hy1⟩; exact hy (Fin.ext hy1)
-            have hcol := hc ⟨(x, y), hlt, hnot01⟩
-            change c (G.closeMap x) ≠ c (G.closeMap y) at hcol
-            rw [hmap_x, hmap_y] at hcol
-            exact hcol hxy
-          · have hnot01 : ¬ (y.1 = 0 ∧ x.1 = 1) := by
-              rintro ⟨_, hx1⟩; exact hx (Fin.ext hx1)
-            have hcol := hc ⟨(y, x), hgt, hnot01⟩
-            change c (G.closeMap y) ≠ c (G.closeMap x) at hcol
-            rw [hmap_x, hmap_y] at hcol
-            exact hcol hxy.symm⟩
-        invFun := fun f => ⟨f, by
-          intro ⟨⟨x, y⟩, hlt, hnot01⟩ hEq
-          have hinj := f.injective hEq
-          change G.closeMap x = G.closeMap y at hinj
-          by_cases hx : x = G.t
-          · subst hx
-            have hy : y ≠ G.t := ne_of_gt hlt
-            have h1 : G.closeMap G.t = ⟨G.s, G.hst⟩ := by simp [closeMap]
-            have h2 : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-            rw [h1, h2] at hinj
-            have hys : y = G.s := (congrArg Subtype.val hinj).symm
-            have : G.t.1 < G.s.1 := hys ▸ hlt
-            simp [G] at this
-          · by_cases hy : y = G.t
-            · subst hy
-              have h1 : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-              have h2 : G.closeMap G.t = ⟨G.s, G.hst⟩ := by simp [closeMap]
-              rw [h1, h2] at hinj
-              have hxs : x = G.s := congrArg Subtype.val hinj
-              exact hnot01 ⟨congrArg Fin.val hxs, rfl⟩
-            · have h1 : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-              have h2 : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-              rw [h1, h2] at hinj
-              exact ne_of_lt hlt (congrArg Subtype.val hinj)⟩
-        left_inv := fun ⟨_, _⟩ => rfl
-        right_inv := fun _ => by ext _; rfl }
-    rw [Fintype.card_congr e, Fintype.card_embedding_eq, Fintype.card_fin]
-    have hcardV : Fintype.card G.closeV = m - 1 := by
-      have h1 : Fintype.card G.closeV + 1 = Fintype.card G.V := card_sub_ne G.t
-      have h2 : Fintype.card G.V = m := Fintype.card_fin m
-      omega
-    rw [hcardV, sub_self]
-  have hnat_diff : ∀ n : ℕ, P_diff.eval (n : ℝ) = 0 := by
-    intro n
-    have hcl := hnat_close n
-    simp only [P_close, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_add,
-      Polynomial.eval_X, eval_zSamePoly, eval_zDiffPoly, eval_fallPoly_nat] at hcl
-    have hopen : rc G.a G.b (n : ℝ) (-1) =
-        (Nat.descFactorial n m : ℝ) + (Nat.descFactorial n (m - 1) : ℝ) := by
-      rw [rc_neg_one_nat]
-      let S := {c : Fin m → Fin n // ∀ i : G.E, c (G.a i) ≠ c (G.b i)}
-      let e1 : S ≃ (Fin m ↪ Fin n) ⊕ (G.closeV ↪ Fin n) :=
-        { toFun := fun ⟨c, hc⟩ =>
-            if h01 : c G.s = c G.t then
-              Sum.inr ⟨fun x => c x.1, by
-                intro ⟨x, hx⟩ ⟨y, hy⟩ hxy
-                by_contra hne
-                have hxy_ne : x ≠ y := fun h => hne (Subtype.ext h)
-                rcases lt_or_gt_of_ne hxy_ne with hlt | hgt
-                · exact hc ⟨(x, y), hlt, fun h => hy (Fin.ext h.2)⟩ hxy
-                · exact hc ⟨(y, x), hgt, fun h => hx (Fin.ext h.2)⟩ hxy.symm⟩
-            else
-              Sum.inl ⟨c, by
-                intro x y hxy
-                by_contra hne
-                rcases lt_or_gt_of_ne hne with hlt | hgt
-                · by_cases h01' : x.1 = 0 ∧ y.1 = 1
-                  · exact h01 (by rw [show G.s = x from Fin.ext h01'.1.symm,
-                      show G.t = y from Fin.ext h01'.2.symm]; exact hxy)
-                  · exact hc ⟨(x, y), hlt, h01'⟩ hxy
-                · by_cases h01' : y.1 = 0 ∧ x.1 = 1
-                  · exact h01 (by rw [show G.s = y from Fin.ext h01'.1.symm,
-                      show G.t = x from Fin.ext h01'.2.symm]; exact hxy.symm)
-                  · exact hc ⟨(y, x), hgt, h01'⟩ hxy.symm⟩
-          invFun := fun s =>
-            match s with
-            | Sum.inl f => ⟨f, fun ⟨⟨x, y⟩, hlt, _⟩ hEq => ne_of_lt hlt (f.injective hEq)⟩
-            | Sum.inr f => ⟨fun x => f (G.closeMap x), by
-                intro ⟨⟨x, y⟩, hlt, hnot01⟩ hEq
-                have hinj := f.injective hEq
-                by_cases hx : x = G.t
-                · subst hx
-                  have hy : y ≠ G.t := ne_of_gt hlt
-                  have h1 : G.closeMap G.t = ⟨G.s, G.hst⟩ := by simp [closeMap]
-                  have h2 : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-                  rw [h1, h2] at hinj
-                  have hys : y = G.s := (congrArg Subtype.val hinj).symm
-                  have : G.t.1 < G.s.1 := hys ▸ hlt
-                  simp [G] at this
-                · by_cases hy : y = G.t
-                  · subst hy
-                    have h1 : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-                    have h2 : G.closeMap G.t = ⟨G.s, G.hst⟩ := by simp [closeMap]
-                    rw [h1, h2] at hinj
-                    exact hnot01 ⟨congrArg Fin.val (congrArg Subtype.val hinj), rfl⟩
-                  · have h1 : G.closeMap x = ⟨x, hx⟩ := by simp [closeMap, hx]
-                    have h2 : G.closeMap y = ⟨y, hy⟩ := by simp [closeMap, hy]
-                    rw [h1, h2] at hinj
-                    exact ne_of_lt hlt (congrArg Subtype.val hinj)⟩
-          left_inv := fun ⟨c, hc⟩ => by
-            apply Subtype.ext; funext x
-            by_cases h01 : c G.s = c G.t
-            · simp only [h01, ↓reduceDIte]
-              by_cases hxt : x = G.t
-              · subst hxt; simp only [closeMap, ↓reduceDIte]; exact h01
-              · simp only [closeMap, hxt, ↓reduceDIte]; rfl
-            · simp only [h01, ↓reduceDIte]; rfl
-          right_inv := fun s => by
-            rcases s with f | f
-            · have hne : f G.s ≠ f G.t := fun h => G.hst (f.injective h)
-              simp only [hne, ↓reduceDIte]
-              rfl
-            · have heq : f (G.closeMap G.s) = f (G.closeMap G.t) :=
-                congrArg f (by simp [closeMap, G.hst])
-              simp only [heq, ↓reduceDIte]
-              congr 1; ext ⟨x, hx⟩
-              exact congrArg (fun y => (f y).1) (by simp [closeMap, hx]) }
-      rw [Fintype.card_congr e1, Fintype.card_sum, Fintype.card_embedding_eq,
-        Fintype.card_embedding_eq, Fintype.card_fin, Fintype.card_fin]
-      have hcardV : Fintype.card G.closeV = m - 1 := by
-        have h1 : Fintype.card G.closeV + 1 = Fintype.card G.V := card_sub_ne G.t
-        have h2 : Fintype.card G.V = m := Fintype.card_fin m
-        omega
-      rw [hcardV]
-      push_cast; rfl
-    rw [rc_open] at hopen
-    simp only [P_diff, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_one,
-      Polynomial.eval_X, eval_zDiffPoly, eval_fallPoly_nat]
+lemma regionVII_zero {q v ε : ℝ} (hq2 : 2 < q) (hni : ∀ k : ℕ, q ≠ (k : ℝ))
+    (hv1 : -1 < v) (hv0 : v < 0) (hε : 0 < ε) : HasZero q v ε := by
+  let n := Nat.floor q + 2
+  have hn2 : 2 ≤ n := by omega
+  let Γ := KnMinusEdge n hn2
+  have hΓG : Γ.Good := KnMinusEdge_good n hn2
+  obtain ⟨hBne, hratio⟩ := KnMinusEdge_effWeight_neg_one hq2 hni
+  have hcontA : ContinuousAt (fun u => Γ.A q u) (-1) := (Γ.A_B_continuous_v q).1.continuousAt
+  have hcontB : ContinuousAt (fun u => Γ.B q u) (-1) := (Γ.A_B_continuous_v q).2.continuousAt
+  have hopenB : ∀ᶠ u in nhds (-1 : ℝ), Γ.B q u ≠ 0 := hcontB.eventually_ne hBne
+  have hopenR : ∀ᶠ u in nhds (-1 : ℝ), Γ.A q u / Γ.B q u < -2 :=
+    (hcontA.div hcontB hBne).eventually (Iio_mem_nhds hratio)
+  have htend : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1) - 1) Filter.atTop (nhds (-1 : ℝ)) := by
+    have hpow : Filter.Tendsto (fun k : ℕ => (1 + v) ^ k) Filter.atTop (nhds 0) :=
+      tendsto_pow_atTop_nhds_zero_of_lt_one (by linarith) (by linarith)
+    have hshift : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1)) Filter.atTop (nhds 0) :=
+      hpow.comp (Filter.tendsto_add_atTop_nat 1)
+    simpa using hshift.sub tendsto_const_nhds
+  obtain ⟨k, hkB, hkR⟩ := (htend.eventually (hopenB.and hopenR)).exists
+  let H := TTG.edge.parPow k
+  have hHL : H.Loopless := by
+    clear hΓG hBne hratio hcontA hcontB hopenB hopenR htend hkB hkR
+    induction k with
+    | zero => exact TTG.edge_loopless
+    | succ m ih => exact TTG.par_loopless ih TTG.edge_loopless
+  have hHB : H.B q v = 1 := by
+    rw [(TTG.edge.parPow_A_B k q v).1, (TTG.edge_A_B q v).2, one_pow]
+  have hHA : H.A q v = (1 + v) ^ (k + 1) - 1 := by
+    have hadd := (TTG.edge.parPow_A_B k q v).2
+    rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, hHB, add_comm v 1] at hadd
     linarith
-  have hpoly_zero : ∀ P : Polynomial ℝ, (∀ n : ℕ, P.eval (n : ℝ) = 0) → P = 0 := by
-    intro P hP
-    by_contra hne
-    have hinf : (Set.range (Nat.cast : ℕ → ℝ)).Infinite :=
-      Set.infinite_range_of_injective Nat.cast_injective
-    have hfin : {x : ℝ | P.eval x = 0}.Finite := by
-      refine (P.roots.toFinset.finite_toSet).subset ?_
-      intro x hx; have hx' : P.eval x = 0 := hx; simp [Polynomial.mem_roots hne, hx']
-    exact hinf (hfin.subset (by rintro _ ⟨n, rfl⟩; exact hP n))
-  have hPc0 := hpoly_zero P_close hnat_close
-  have hPd0 := hpoly_zero P_diff hnat_diff
-  have hc_eval := congrArg (Polynomial.eval q) hPc0
-  have hd_eval := congrArg (Polynomial.eval q) hPd0
-  simp only [P_close, P_diff, Polynomial.eval_zero, Polynomial.eval_sub, Polynomial.eval_mul,
-    Polynomial.eval_add, Polynomial.eval_one, Polynomial.eval_X, eval_zSamePoly,
-    eval_zDiffPoly] at hc_eval hd_eval
-  exact ⟨sub_eq_zero.mp hd_eval, sub_eq_zero.mp hc_eval⟩
+  have hHv : H.A q v / H.B q v = (1 + v) ^ (k + 1) - 1 := by rw [hHA, hHB, div_one]
+  let F := Γ.subst H
+  have hFG : F.Good := TTG.subst_good hΓG.1 hHL (Or.inl hΓG)
+  have hFAB := TTG.subst_A_B Γ H q v (by rw [hHB]; exact one_ne_zero)
+  rw [hHv, hHB, one_pow, one_mul, one_mul] at hFAB
+  have hFB : F.B q v ≠ 0 := by rw [hFAB.2]; exact hkB
+  have hFR : F.A q v / F.B q v < -2 := by rw [hFAB.1, hFAB.2]; exact hkR
+  exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε F hFG hFB
+    (Or.inr (Or.inr ⟨hv1, hv0, hFR⟩))
 
-lemma completeMinusEdge_vEff (m : ℕ) (hm : 4 ≤ m) {q : ℝ}
-    (hlo : ((m - 2 : ℕ) : ℝ) < q) (hhi : q < ((m - 1 : ℕ) : ℝ)) :
-    (completeMinusEdge m (by omega)).zDiff q (-1) ≠ 0 ∧
-    1 + (completeMinusEdge m (by omega)).vEff q (-1) < -1 := by
-  have hform := completeMinusEdge_formulas m (by omega) q
-  have hm1 : 1 < q := by
-    have : (2 : ℝ) ≤ ((m - 2 : ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ m - 2)
-    linarith
-  have hq0 : q ≠ 0 := by linarith
-  have hq1 : q - 1 ≠ 0 := by linarith
-  have hfall_eval : ∀ k : ℕ, (fallPoly k).eval q = ∏ i ∈ Finset.range k, (q - (i : ℝ)) := by
-    intro k; simp [fallPoly, Polynomial.eval_prod]
-  have hfall_m_ne : (fallPoly m).eval q ≠ 0 := by
-    rw [hfall_eval, Finset.prod_ne_zero_iff]
-    intro i hi
-    rw [Finset.mem_range] at hi
-    by_cases hle : i ≤ m - 2
-    · have : (i : ℝ) ≤ ((m - 2 : ℕ) : ℝ) := Nat.cast_le.mpr hle
-      linarith
-    · have : i = m - 1 := by omega
-      subst this; linarith
-  have hzd : (completeMinusEdge m (by omega)).zDiff q (-1) ≠ 0 := by
-    intro h0; rw [h0, mul_zero] at hform; exact hfall_m_ne hform.1.symm
-  have hfall_rel : (fallPoly m).eval q = (fallPoly (m - 1)).eval q * (q - ((m - 1 : ℕ) : ℝ)) := by
-    rw [hfall_eval, hfall_eval, show m = (m - 1) + 1 by omega, Finset.prod_range_succ]
-    simp [show m - 1 + 1 - 1 = m - 1 by omega]
-  have h1v : 1 + (completeMinusEdge m (by omega)).vEff q (-1) =
-      (q - 1) / (q - ((m - 1 : ℕ) : ℝ)) := by
-    unfold vEff
-    have hden_ne : q - ((m - 1 : ℕ) : ℝ) ≠ 0 := by linarith
-    have hnum : (completeMinusEdge m (by omega)).zSame q (-1) +
-        (completeMinusEdge m (by omega)).zDiff q (-1) =
-        (fallPoly (m - 1)).eval q / q := by
-      have := hform.2; field_simp [hq0]; linarith
-    have hden : (completeMinusEdge m (by omega)).zDiff q (-1) =
-        (fallPoly m).eval q / (q * (q - 1)) := by
-      have := hform.1; field_simp [hq0, hq1]; linarith
-    have hfall_m1_ne : (fallPoly (m - 1)).eval q ≠ 0 := by
-      intro h0; rw [h0, zero_mul] at hfall_rel; exact hfall_m_ne hfall_rel
-    calc
-      1 + (completeMinusEdge m (by omega)).zSame q (-1) /
-          (completeMinusEdge m (by omega)).zDiff q (-1)
-        = ((completeMinusEdge m (by omega)).zSame q (-1) +
-            (completeMinusEdge m (by omega)).zDiff q (-1)) /
-          (completeMinusEdge m (by omega)).zDiff q (-1) := by field_simp [hzd]; ring
-      _ = ((fallPoly (m - 1)).eval q / q) /
-          ((fallPoly (m - 1)).eval q * (q - ((m - 1 : ℕ) : ℝ)) / (q * (q - 1))) := by
-            rw [hnum, hden, hfall_rel]
-      _ = (q - 1) / (q - ((m - 1 : ℕ) : ℝ)) := by
-            field_simp [hq0, hq1, hden_ne, hfall_m1_ne]
-  refine ⟨hzd, ?_⟩
-  rw [h1v]
-  have hneg : q - ((m - 1 : ℕ) : ℝ) < 0 := by linarith
-  have hgt_neg1 : -1 < q - ((m - 1 : ℕ) : ℝ) := by
-    have : ((m - 2 : ℕ) : ℝ) + 1 = ((m - 1 : ℕ) : ℝ) := by
-      exact_mod_cast (by omega : m - 2 + 1 = m - 1)
-    linarith
-  rw [div_lt_iff_of_neg hneg]
-  have hm_ge : (m : ℝ) ≤ 2 * ((m - 2 : ℕ) : ℝ) := by
-    exact_mod_cast (by omega : m ≤ 2 * (m - 2))
-  have hm1_eq : ((m - 1 : ℕ) : ℝ) + 1 = (m : ℝ) := by
-    exact_mod_cast (by omega : m - 1 + 1 = m)
-  linarith
 
-end TwoTerm
-
-end
-
-/-! ### Computable Flow Deletion-Contraction Evaluator for Petersen - e -/
-
-def polyTrim : List ℤ → List ℤ
-  | [] => []
-  | a :: t =>
-    match polyTrim t with
-    | [] => if a = 0 then [] else [a]
-    | t' => a :: t'
-
-def polyAdd : List ℤ → List ℤ → List ℤ
-  | [], b => b
-  | a, [] => a
-  | a :: ta, b :: tb => (a + b) :: polyAdd ta tb
+/-! ### Section 4B: Deletion-contraction for `Fin 10` at `v = -q` and Region IV (`Petersen - e`) -/
 
 def polySub : List ℤ → List ℤ → List ℤ
-  | [], b => b.map (-·)
-  | a, [] => a
-  | a :: ta, b :: tb => (a - b) :: polySub ta tb
+  | [], [] => []
+  | a :: as, [] => a :: as
+  | [], b :: bs => (-b) :: polySub [] bs
+  | a :: as, b :: bs => (a - b) :: polySub as bs
 
-def polyMulOneSubQ (p : List ℤ) : List ℤ :=
-  polyTrim (polySub p (0 :: p))
-
-def polyMulNegQ (p : List ℤ) : List ℤ :=
-  match p with
-  | [] => []
-  | _ => polyTrim (0 :: p.map (-·))
-
-def polyPowQ : ℕ → List ℤ
-  | 0 => [1]
-  | n + 1 => 0 :: polyPowQ n
-
-def degOf (es : List (ℕ × ℕ)) (x : ℕ) : ℕ :=
-  es.foldl (fun acc e => acc + (if e.1 = x then 1 else 0) + (if e.2 = x then 1 else 0)) 0
-
-def hasDeg1 (n : ℕ) (es : List (ℕ × ℕ)) : Bool :=
-  (List.range n).any (fun x => degOf es x == 1)
-
-def findLoopIdx : List (ℕ × ℕ) → Option ℕ
-  | [] => none
-  | (u, v) :: t =>
-    if u == v then some 0
-    else (findLoopIdx t).map (· + 1)
-
-def removeAt {α : Type*} : ℕ → List α → List α
-  | _, [] => []
-  | 0, _ :: t => t
-  | k + 1, h :: t => h :: removeAt k t
-
-def pickMinDegIdx (es : List (ℕ × ℕ)) : ℕ :=
-  let rec go (idx : ℕ) (bestIdx : ℕ) (bestD : ℕ) : List (ℕ × ℕ) → ℕ
-    | [] => bestIdx
-    | (u, v) :: t =>
-      let d := degOf es u + degOf es v
-      if d < bestD then go (idx + 1) idx d t
-      else go (idx + 1) bestIdx bestD t
-  match es with
-  | [] => 0
-  | (u, v) :: t => go 1 0 (degOf es u + degOf es v) t
-
-def contractVertex (u v x : ℕ) : ℕ :=
-  let y := if x = v then u else x
-  if v < y then y - 1 else y
-
-def contractEdges (u v : ℕ) (es : List (ℕ × ℕ)) : List (ℕ × ℕ) :=
-  es.map (fun e => (contractVertex u v e.1, contractVertex u v e.2))
-
-def evalRCFlow : ℕ → ℕ → List (ℕ × ℕ) → List ℤ
-  | 0, _, _ => []
-  | fuel + 1, n, es =>
-    match es with
-    | [] => polyPowQ n
-    | _ :: _ =>
-      match findLoopIdx es with
-      | some idx => polyMulOneSubQ (evalRCFlow fuel n (removeAt idx es))
-      | none =>
-        if hasDeg1 n es then []
-        else
-          let idx := pickMinDegIdx es
-          let e := es.getD idx (0, 0)
-          let rest := removeAt idx es
-          polyTrim (polyAdd (evalRCFlow fuel n rest)
-            (polyMulNegQ (evalRCFlow fuel (n - 1) (contractEdges e.1 e.2 rest))))
-
-def petersenOpenEdges : List (ℕ × ℕ) :=
-  [(1,2), (2,3), (3,4), (4,0),
-   (5,7), (7,9), (9,6), (6,8), (8,5),
-   (0,5), (1,6), (2,7), (3,8), (4,9)]
-
-def petersenCloseEdges : List (ℕ × ℕ) :=
-  contractEdges 0 1 petersenOpenEdges
-
-lemma evalRCFlow_petersen_open :
-    evalRCFlow 15 10 petersenOpenEdges =
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -66, 157, -138, 58, -12, 1] := by
-  decide
-
-lemma evalRCFlow_petersen_close :
-    evalRCFlow 15 9 petersenCloseEdges =
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 174, -463, 486, -267, 83, -14, 1] := by
-  decide
-
-noncomputable section
-
-open scoped Classical
+def polyMulOneSubX (p : List ℤ) : List ℤ :=
+  polySub p (0 :: p)
 
 def polyEval : List ℤ → ℝ → ℝ
   | [], _ => 0
-  | a :: t, q => (a : ℝ) + q * polyEval t q
+  | c :: cs, q => (c : ℝ) + q * polyEval cs q
 
-lemma polyEval_trim (p : List ℤ) (q : ℝ) : polyEval (polyTrim p) q = polyEval p q := by
-  induction p with
-  | nil => rfl
-  | cons a t ih =>
-    simp only [polyTrim]
-    cases h : polyTrim t with
-    | nil =>
-      rw [h] at ih
-      by_cases ha : a = 0
-      · subst ha; simp [polyEval, ← ih]
-      · simp [ha, polyEval, ← ih]
-    | cons b t' =>
-      rw [h] at ih
-      simp [polyEval, ← ih]
-
-lemma polyEval_add (a b : List ℤ) (q : ℝ) :
-    polyEval (polyAdd a b) q = polyEval a q + polyEval b q := by
-  induction a generalizing b with
-  | nil => simp [polyAdd, polyEval]
-  | cons x ta ih =>
-    cases b with
-    | nil => simp [polyAdd, polyEval]
-    | cons y tb => simp [polyAdd, polyEval, ih]; ring
-
-lemma polyEval_sub (a b : List ℤ) (q : ℝ) :
-    polyEval (polySub a b) q = polyEval a q - polyEval b q := by
-  induction a generalizing b with
+lemma polyEval_polySub (p1 p2 : List ℤ) (q : ℝ) :
+    polyEval (polySub p1 p2) q = polyEval p1 q - polyEval p2 q := by
+  induction p1 generalizing p2 with
   | nil =>
-    induction b with
+    induction p2 with
     | nil => simp [polySub, polyEval]
-    | cons y tb ihb =>
-      simp only [polySub, List.map_cons, polyEval, Int.cast_neg, zero_sub] at ihb ⊢
-      rw [ihb]; ring
-  | cons x ta ih =>
-    cases b with
+    | cons b bs ih => simp [polySub, polyEval, ih]; ring
+  | cons a as ih =>
+    cases p2 with
     | nil => simp [polySub, polyEval]
-    | cons y tb => simp [polySub, polyEval, ih]; ring
+    | cons b bs => simp [polySub, polyEval, ih bs]; ring
 
-lemma polyEval_mulOneSubQ (p : List ℤ) (q : ℝ) :
-    polyEval (polyMulOneSubQ p) q = (1 - q) * polyEval p q := by
-  rw [polyMulOneSubQ, polyEval_trim, polyEval_sub]
-  simp [polyEval]; ring
+lemma polyEval_polyMulOneSubX (p : List ℤ) (q : ℝ) :
+    polyEval (polyMulOneSubX p) q = (1 - q) * polyEval p q := by
+  unfold polyMulOneSubX
+  rw [polyEval_polySub]
+  simp only [polyEval, Int.cast_zero, zero_add]
+  ring
 
-lemma polyEval_mulNegQ (p : List ℤ) (q : ℝ) :
-    polyEval (polyMulNegQ p) q = (-q) * polyEval p q := by
-  cases p with
-  | nil => simp [polyMulNegQ, polyEval]
-  | cons a t =>
-    simp only [polyMulNegQ, polyEval_trim, polyEval, Int.cast_zero, zero_add]
-    have hmap : ∀ l : List ℤ, polyEval (l.map (-·)) q = -polyEval l q := by
-      intro l
-      induction l with
-      | nil => simp [polyEval]
-      | cons x tl ih => simp [polyEval, ih]; ring
-    rw [show ((a :: t).map (-·)) = (-a) :: t.map (-·) from rfl, polyEval, hmap]
-    push_cast; ring
+def contractEdges (u w : Fin 10) (es : List (Fin 10 × Fin 10)) : List (Fin 10 × Fin 10) :=
+  es.map fun p => (if p.1 = w then u else p.1, if p.2 = w then u else p.2)
 
-lemma polyEval_powQ (n : ℕ) (q : ℝ) : polyEval (polyPowQ n) q = q ^ n := by
-  induction n with
-  | zero => simp [polyPowQ, polyEval]
-  | succ n ih => simp [polyPowQ, polyEval, ih, pow_succ']
+noncomputable def listZ (es : List (Fin 10 × Fin 10)) (q v : ℝ) : ℝ :=
+  ∑ S ∈ (Finset.univ : Finset (Fin es.length)).powerset,
+    q ^ gComp (fun i : Fin es.length => (es.get i).1) (fun i : Fin es.length => (es.get i).2) S *
+      v ^ S.card
 
-def rcList (n : ℕ) (es : List (ℕ × ℕ)) (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n) (q v : ℝ) : ℝ :=
-  rc (fun i : Fin es.length => (⟨(es.get i).1, (hwf _ (List.get_mem es i)).1⟩ : Fin n))
-     (fun i : Fin es.length => (⟨(es.get i).2, (hwf _ (List.get_mem es i)).2⟩ : Fin n)) q v
+lemma listZ_equiv {es1 es2 : List (Fin 10 × Fin 10)} (σ : Fin es1.length ≃ Fin es2.length)
+    (hσ : ∀ i, es2.get (σ i) = es1.get i) (q v : ℝ) :
+    listZ es1 q v = listZ es2 q v := by
+  classical
+  unfold listZ
+  let eSet : Finset (Fin es1.length) ≃ Finset (Fin es2.length) :=
+    ⟨fun S => S.map σ.toEmbedding, fun S => S.map σ.symm.toEmbedding,
+      fun S => by ext i; simp, fun S => by ext i; simp⟩
+  refine Finset.sum_bij (fun S _ => eSet S)
+    (fun _ _ => Finset.mem_powerset.mpr (Finset.subset_univ _))
+    (fun _ _ _ _ h => eSet.injective h)
+    (fun S _ => ⟨eSet.symm S, Finset.mem_powerset.mpr (Finset.subset_univ _), eSet.apply_symm_apply S⟩)
+    (fun S _ => ?_)
+  have hcard : S.card = (eSet S).card := (Finset.card_map _).symm
+  have hgraph : edgeGraph (fun i : Fin es1.length => (es1.get i).1)
+      (fun i : Fin es1.length => (es1.get i).2) S =
+      edgeGraph (fun i : Fin es2.length => (es2.get i).1)
+      (fun i : Fin es2.length => (es2.get i).2) (eSet S) := by
+    ext x y
+    simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+    constructor
+    · rintro ⟨⟨i, hi, heq⟩, hne⟩
+      exact ⟨⟨σ i, Finset.mem_map.mpr ⟨i, hi, rfl⟩, by rw [hσ i]; exact heq⟩, hne⟩
+    · rintro ⟨⟨j, hj, heq⟩, hne⟩
+      rcases Finset.mem_map.mp hj with ⟨i, hi, rfl⟩
+      refine ⟨⟨i, hi, ?_⟩, hne⟩
+      have h1 := hσ i
+      simpa only [Equiv.coe_toEmbedding, h1] using heq
+  rw [hcard, gComp, gComp, hgraph]
 
-lemma rcList_nil (n : ℕ) (hwf : ∀ e ∈ ([] : List (ℕ × ℕ)), e.1 < n ∧ e.2 < n) (q v : ℝ) :
-    rcList n [] hwf q v = q ^ n := by
-  unfold rcList rc
-  have hpow : (Finset.univ : Finset (Fin 0)).powerset = {∅} := by
-    ext A; simp [Finset.eq_empty_of_isEmpty]
-  rw [hpow, Finset.sum_singleton, comp_empty, Fintype.card_fin, Finset.card_empty, pow_zero, mul_one]
+lemma listZ_flip_head (u w : Fin 10) (rest : List (Fin 10 × Fin 10)) (q v : ℝ) :
+    listZ ((u, w) :: rest) q v = listZ ((w, u) :: rest) q v := by
+  classical
+  unfold listZ
+  apply Finset.sum_congr rfl
+  intro S _
+  have hgraph : edgeGraph (fun i : Fin ((u, w) :: rest).length => (((u, w) :: rest).get i).1)
+      (fun i : Fin ((u, w) :: rest).length => (((u, w) :: rest).get i).2) S =
+      edgeGraph (fun i : Fin ((w, u) :: rest).length => (((w, u) :: rest).get i).1)
+      (fun i : Fin ((w, u) :: rest).length => (((w, u) :: rest).get i).2) S := by
+    ext x y
+    simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+    constructor <;> rintro ⟨⟨i, hi, heq⟩, hne⟩ <;> refine ⟨⟨i, hi, ?_⟩, hne⟩
+    · cases i using Fin.cases with
+      | zero => simpa [Sym2.eq_swap] using heq
+      | succ j => exact heq
+    · cases i using Fin.cases with
+      | zero => simpa [Sym2.eq_swap] using heq
+      | succ j => exact heq
+  rw [gComp, gComp, hgraph]
 
-lemma removeAt_mem {α : Type*} {k : ℕ} {l : List α} {x : α} (hx : x ∈ removeAt k l) : x ∈ l := by
-  induction l generalizing k with
-  | nil => simp [removeAt] at hx
-  | cons h t ih =>
-    cases k with
-    | zero => exact List.mem_cons_of_mem h hx
-    | succ k =>
-      rcases List.mem_cons.mp hx with rfl | ht
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem h (ih ht)
+def splitAtEdge : List (Fin 10 × Fin 10) → ℕ → Option ((Fin 10 × Fin 10) × List (Fin 10 × Fin 10))
+  | [], _ => none
+  | e :: rest, 0 => some (e, rest)
+  | e :: rest, n + 1 =>
+    match splitAtEdge rest n with
+    | none => none
+    | some (e', rest') => some (e', e :: rest')
 
-lemma removeAt_length {α : Type*} {k : ℕ} {l : List α} (hk : k < l.length) :
-    (removeAt k l).length + 1 = l.length := by
-  induction l generalizing k with
-  | nil => simp at hk
-  | cons h t ih =>
-    cases k with
-    | zero => simp [removeAt]
-    | succ k =>
-      simp only [removeAt, List.length_cons] at hk ⊢
-      have := ih (k := k) (by omega)
-      omega
-
-lemma removeAt_get {α : Type*} (l : List α) (k : Fin l.length) (i : Fin (removeAt k.1 l).length) :
-    (removeAt k.1 l).get i =
-      l.get ⟨if i.1 < k.1 then i.1 else i.1 + 1, by
-        have hlen := removeAt_length k.2
-        have hi := i.2
-        split_ifs <;> omega⟩ := by
-  induction l with
-  | nil => exact Fin.elim0 k
-  | cons h t ih =>
-    cases k using Fin.cases with
+lemma splitAtEdge_equiv : ∀ (es : List (Fin 10 × Fin 10)) (idx : ℕ) (e : Fin 10 × Fin 10)
+    (rest : List (Fin 10 × Fin 10)),
+    splitAtEdge es idx = some (e, rest) →
+    rest.length + 1 = es.length ∧
+    ∃ σ : Fin es.length ≃ Fin (e :: rest).length, ∀ i, (e :: rest).get (σ i) = es.get i := by
+  intro es
+  induction es with
+  | nil => intro idx e rest h; simp [splitAtEdge] at h
+  | cons hd tl ih =>
+    intro idx e rest h
+    cases idx with
     | zero =>
-      simp [removeAt, List.get_eq_getElem]
-      rfl
-    | succ k' =>
-      cases i using Fin.cases with
-      | zero => simp [removeAt]
-      | succ i' =>
-        have ih' := ih k' i'
-        simp only [removeAt, List.get_eq_getElem, List.getElem_cons_succ, Fin.val_succ] at ih' ⊢
-        rw [ih']
-        by_cases hlt : i'.1 < k'.1
-        · have hlt2 : i'.1 + 1 < k'.1 + 1 := by omega
-          simp [hlt, hlt2]
-        · have hlt2 : ¬ (i'.1 + 1 < k'.1 + 1) := by omega
-          simp [hlt, hlt2]
+      simp only [splitAtEdge, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      exact ⟨rfl, Equiv.refl _, fun _ => rfl⟩
+    | succ n =>
+      simp only [splitAtEdge] at h
+      cases hsp : splitAtEdge tl n with
+      | none => rw [hsp] at h; cases h
+      | some p =>
+        rw [hsp] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩
+        rcases ih n p.1 p.2 hsp with ⟨hlen, σ', hσ'⟩
+        refine ⟨by simp only [List.length_cons] at hlen ⊢; omega, ?_⟩
+        -- Lift σ' : Fin tl.length ≃ Fin (p.1 :: p.2).length to hd :: tl ≃ hd :: p.1 :: p.2, then swap 0 and 1
+        let lift0 : Fin (hd :: tl).length ≃ Fin (hd :: p.1 :: p.2).length :=
+          { toFun := Fin.cases 0 (fun j => (σ' j).succ)
+            invFun := Fin.cases 0 (fun j => (σ'.symm j).succ)
+            left_inv := fun i => by cases i using Fin.cases <;> simp
+            right_inv := fun i => by cases i using Fin.cases <;> simp }
+        let sw : Fin (hd :: p.1 :: p.2).length ≃ Fin (p.1 :: hd :: p.2).length :=
+          Equiv.swap (0 : Fin (hd :: p.1 :: p.2).length) (1 : Fin (hd :: p.1 :: p.2).length)
+        refine ⟨lift0.trans sw, fun i => ?_⟩
+        cases i using Fin.cases with
+        | zero =>
+          simp only [Equiv.trans_apply, lift0, sw, Equiv.coe_fn_mk, Fin.cases_zero,
+            Equiv.swap_apply_left]
+          rfl
+        | succ j =>
+          simp only [Equiv.trans_apply, lift0, sw, Equiv.coe_fn_mk, Fin.cases_succ]
+          have hσj := hσ' j
+          cases hkj : σ' j using Fin.cases with
+          | zero =>
+            have h1 : (0 : Fin (p.1 :: p.2).length).succ = (1 : Fin (hd :: p.1 :: p.2).length) := rfl
+            rw [h1, Equiv.swap_apply_right]
+            simpa [hkj] using hσj
+          | succ m =>
+            have hne0 : (Fin.succ (Fin.succ m) : Fin (hd :: p.1 :: p.2).length) ≠ 0 := Fin.succ_ne_zero _
+            have hne1 : (Fin.succ (Fin.succ m) : Fin (hd :: p.1 :: p.2).length) ≠ 1 := by
+              intro heq; have := congrArg Fin.val heq; simp at this
+            rw [Equiv.swap_apply_of_ne_of_ne hne0 hne1]
+            simpa [hkj] using hσj
 
-lemma rcList_split_at (n : ℕ) (es : List (ℕ × ℕ)) (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n)
-    (k : Fin es.length) (q v : ℝ) :
-    let a : Fin es.length → Fin n := fun i => ⟨(es.get i).1, (hwf _ (List.get_mem es i)).1⟩
-    let b : Fin es.length → Fin n := fun i => ⟨(es.get i).2, (hwf _ (List.get_mem es i)).2⟩
-    let rest := removeAt k.1 es
-    let hwf' : ∀ e ∈ rest, e.1 < n ∧ e.2 < n := fun e he => hwf e (removeAt_mem he)
-    let a' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).1, (hwf' _ (List.get_mem rest i)).1⟩
-    let b' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).2, (hwf' _ (List.get_mem rest i)).2⟩
-    rcList n es hwf q v =
-      rcList n rest hwf' q v +
-      v * ∑ A ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
-        q ^ (if (graphOf a' b' A).Reachable (a k) (b k) then comp a' b' A else comp a' b' A - 1) *
-        v ^ A.card := by
-  intro a b rest hwf' a' b'
-  have hlen_rest : rest.length + 1 = es.length := removeAt_length k.2
-  -- Build embedding emb : Fin rest.length ↪ Fin es.length avoiding k
-  let embFun : Fin rest.length → Fin es.length := fun i =>
-    ⟨if i.1 < k.1 then i.1 else i.1 + 1, by have hi := i.2; split_ifs <;> omega⟩
-  have hemb_inj : Function.Injective embFun := by
-    intro i j h
-    have hv := congrArg Fin.val h
-    dsimp [embFun] at hv
-    apply Fin.ext
-    split_ifs at hv <;> omega
-  let emb : Fin rest.length ↪ Fin es.length := ⟨embFun, hemb_inj⟩
-  have hemb_ne : ∀ i, emb i ≠ k := by
-    intro i h
-    have hv := congrArg Fin.val h
-    dsimp [emb, embFun] at hv
-    split_ifs at hv <;> omega
-  have hemb_ab : ∀ i, a (emb i) = a' i ∧ b (emb i) = b' i := by
-    intro i
-    have hg := removeAt_get es k i
-    constructor <;> apply Fin.ext <;> simp only [a, b, a', b', emb, embFun, Function.Embedding.coeFn_mk]
-    · exact congrArg Prod.fst hg.symm
-    · exact congrArg Prod.snd hg.symm
-  have hcomp_map : ∀ A : Finset (Fin rest.length),
-      comp a b (A.map emb) = comp a' b' A ∧
-      ((graphOf a b (A.map emb)).Reachable (a k) (b k) ↔ (graphOf a' b' A).Reachable (a k) (b k)) := by
-    intro A
-    have hgr : graphOf a b (A.map emb) = graphOf a' b' A := by
-      ext u w
-      simp only [graphOf_adj, Finset.mem_map]
-      constructor
-      · rintro ⟨hne, j, ⟨i, hi, rfl⟩, hpair⟩
-        rw [(hemb_ab i).1, (hemb_ab i).2] at hpair
-        exact ⟨hne, i, hi, hpair⟩
-      · rintro ⟨hne, i, hi, hpair⟩
-        refine ⟨hne, emb i, ⟨i, hi, rfl⟩, ?_⟩
-        rw [(hemb_ab i).1, (hemb_ab i).2]
-        exact hpair
-    exact ⟨by simp [comp, hgr], by simp [hgr]⟩
-  -- Split powerset of Fin es.length into k ∉ B and k ∈ B
-  unfold rcList rc
-  rw [← Finset.sum_filter_add_sum_filter_not (Finset.univ : Finset (Fin es.length)).powerset
-    (fun B => k ∉ B)]
+lemma listZ_nil (q v : ℝ) : listZ [] q v = q ^ 10 := by
+  classical
+  unfold listZ
+  have hpow : (Finset.univ : Finset (Fin ([] : List (Fin 10 × Fin 10)).length)).powerset = {∅} := by
+    ext S
+    simp only [Finset.mem_powerset, Finset.subset_univ, Finset.mem_singleton, true_iff]
+    ext i; exact Fin.elim0 i
+  rw [hpow, Finset.sum_singleton, gComp_empty, Fintype.card_fin, Finset.card_empty, pow_zero, mul_one]
+
+lemma listZ_cons_split (e : Fin 10 × Fin 10) (rest : List (Fin 10 × Fin 10)) (q v : ℝ) :
+    let a0 := fun i : Fin (e :: rest).length => ((e :: rest).get i).1
+    let b0 := fun i : Fin (e :: rest).length => ((e :: rest).get i).2
+    listZ (e :: rest) q v =
+      listZ rest q v +
+      v * ∑ S ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
+        q ^ gComp a0 b0 (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) * v ^ S.card := by
+  classical
+  intro a0 b0
+  unfold listZ
+  set f : Finset (Fin (e :: rest).length) → ℝ := fun T => q ^ gComp a0 b0 T * v ^ T.card
+  change (∑ T ∈ (Finset.univ : Finset (Fin (e :: rest).length)).powerset, f T) = _
+  rw [← Finset.sum_filter_add_sum_filter_not _ (fun T => (0 : Fin (e :: rest).length) ∉ T)]
   congr 1
-  · -- k ∉ B corresponds to B = A.map emb
-    refine Finset.sum_nbij' (fun B => B.preimage emb hemb_inj.injOn) (fun A => A.map emb)
-      ?_ ?_ ?_ ?_ ?_
-    · intro B _; simp
-    · intro A _
+  · symm
+    refine Finset.sum_bij (fun S _ => S.map ⟨Fin.succ, Fin.succ_injective _⟩) ?_ ?_ ?_ ?_
+    · intro S _
       simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and,
-        Finset.mem_map]
-      rintro ⟨i, _, hi⟩; exact hemb_ne i hi
-    · intro B hB
-      have hkB : k ∉ B := (Finset.mem_filter.mp hB).2
+        Finset.mem_map, Function.Embedding.coeFn_mk]
+      rintro ⟨j, _, hj⟩; exact Fin.succ_ne_zero j hj
+    · intro S1 _ S2 _ heq
       ext j
-      simp only [Finset.mem_map, Finset.mem_preimage]
-      constructor
-      · rintro ⟨i, hi, rfl⟩; exact hi
-      · intro hj
-        have hne : j ≠ k := fun h => hkB (h ▸ hj)
-        have hneV : j.1 ≠ k.1 := fun h => hne (Fin.ext h)
-        have hj2 := j.2
-        refine ⟨⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩, ?_, ?_⟩
-        · convert hj using 1
-          apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-        · apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-    · intro A _
-      ext i; simp
-    · intro B hB
-      have hkB : k ∉ B := (Finset.mem_filter.mp hB).2
-      have hB_eq : (B.preimage emb hemb_inj.injOn).map emb = B := by
-        ext j
-        simp only [Finset.mem_map, Finset.mem_preimage]
-        constructor
-        · rintro ⟨i, hi, rfl⟩; exact hi
-        · intro hj
-          have hne : j ≠ k := fun h => hkB (h ▸ hj)
-          have hneV : j.1 ≠ k.1 := fun h => hne (Fin.ext h)
-          have hj2 := j.2
-          refine ⟨⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩, ?_, ?_⟩
-          · convert hj using 1
-            apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-          · apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-      conv_lhs => rw [← hB_eq]
-      rw [(hcomp_map _).1, Finset.card_map]
-  · -- k ∈ B corresponds to B = insert k (A.map emb)
-    rw [Finset.mul_sum]
-    refine Finset.sum_nbij' (fun B => (B.erase k).preimage emb hemb_inj.injOn)
-      (fun A => insert k (A.map emb)) ?_ ?_ ?_ ?_ ?_
-    · intro B _; simp
-    · intro A _; simp
-    · intro B hB
-      have hkB : k ∈ B := by simpa using (Finset.mem_filter.mp hB).2
-      ext j
-      simp only [Finset.mem_insert, Finset.mem_map, Finset.mem_preimage, Finset.mem_erase]
-      constructor
-      · rintro (rfl | ⟨i, ⟨_, hi⟩, rfl⟩)
-        · exact hkB
-        · exact hi
-      · intro hj
-        by_cases hjk : j = k
-        · exact Or.inl hjk
-        · right
-          have hneV : j.1 ≠ k.1 := fun h => hjk (Fin.ext h)
-          have hj2 := j.2
-          refine ⟨⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩, ?_, ?_⟩
-          · have hEq : emb ⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩ = j := by
-              apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-            rw [hEq]; exact ⟨hjk, hj⟩
-          · apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-    · intro A _
+      have := Finset.ext_iff.mp heq j.succ
+      simpa only [Finset.mem_map, Function.Embedding.coeFn_mk, Fin.succ_inj, exists_eq_right] using this
+    · intro T hT
+      have h0 : (0 : Fin (e :: rest).length) ∉ T := (Finset.mem_filter.mp hT).2
+      refine ⟨Finset.univ.filter (fun j : Fin rest.length => j.succ ∈ T),
+        Finset.mem_powerset.mpr (Finset.subset_univ _), ?_⟩
       ext i
-      simp only [Finset.mem_preimage, Finset.mem_erase, Finset.mem_insert, Finset.mem_map,
-        hemb_ne i, false_or]
-      constructor
-      · rintro ⟨_, i', hi', hEq⟩; exact hemb_inj hEq ▸ hi'
-      · intro hi; exact ⟨hemb_ne i, i, hi, rfl⟩
-    · intro B hB
-      have hkB : k ∈ B := by simpa using (Finset.mem_filter.mp hB).2
-      let A := (B.erase k).preimage emb hemb_inj.injOn
-      have hB_eq : insert k (A.map emb) = B := by
-        ext j
-        simp only [A, Finset.mem_insert, Finset.mem_map, Finset.mem_preimage, Finset.mem_erase]
+      cases i using Fin.cases with
+      | zero =>
+        simp only [Finset.mem_map, Function.Embedding.coeFn_mk, Finset.mem_filter, Finset.mem_univ,
+          true_and, h0, iff_false]
+        rintro ⟨j, _, hj⟩; exact Fin.succ_ne_zero j hj
+      | succ j =>
+        simp only [Finset.mem_map, Function.Embedding.coeFn_mk, Finset.mem_filter, Finset.mem_univ,
+          true_and, Fin.succ_inj, exists_eq_right]
+    · intro S _
+      have hcard : (S.map ⟨Fin.succ, Fin.succ_injective _⟩).card = S.card := Finset.card_map _
+      have hgraph : edgeGraph a0 b0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩) =
+          edgeGraph (fun i : Fin rest.length => (rest.get i).1)
+            (fun i : Fin rest.length => (rest.get i).2) S := by
+        ext x y
+        simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_map,
+          Function.Embedding.coeFn_mk]
         constructor
-        · rintro (rfl | ⟨i, ⟨_, hi⟩, rfl⟩)
-          · exact hkB
-          · exact hi
-        · intro hj
-          by_cases hjk : j = k
-          · exact Or.inl hjk
-          · right
-            have hneV : j.1 ≠ k.1 := fun h => hjk (Fin.ext h)
-            have hj2 := j.2
-            refine ⟨⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩, ?_, ?_⟩
-            · have hEq : emb ⟨if j.1 < k.1 then j.1 else j.1 - 1, by split_ifs <;> omega⟩ = j := by
-                apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-              rw [hEq]; exact ⟨hjk, hj⟩
-            · apply Fin.ext; dsimp [emb, embFun]; split_ifs <;> omega
-      have hk_not : k ∉ A.map emb := by
-        simp only [Finset.mem_map]; rintro ⟨i, _, hi⟩; exact hemb_ne i hi
-      conv_lhs => rw [← hB_eq]
-      rw [Finset.card_insert_of_notMem hk_not, Finset.card_map, pow_succ']
-      have hcm := hcomp_map A
-      by_cases hr : (graphOf a' b' A).Reachable (a k) (b k)
-      · have hr' : (graphOf a b (A.map emb)).Reachable (a k) (b k) := hcm.2.mpr hr
-        rw [comp_insert_eq_of_reachable a b (A.map emb) k hr', hcm.1]
-        rw [if_pos hr]; ring
-      · have hr' : ¬ (graphOf a b (A.map emb)).Reachable (a k) (b k) := fun h => hr (hcm.2.mp h)
-        have hsub := comp_insert_add_one_of_not_reachable a b (A.map emb) k hr'
-        have hcomp_val : comp a b (insert k (A.map emb)) = comp a' b' A - 1 := by omega
-        rw [hcomp_val, if_neg hr]; ring
+        · rintro ⟨⟨i, ⟨j, hj, rfl⟩, heq⟩, hne⟩; exact ⟨⟨j, hj, heq⟩, hne⟩
+        · rintro ⟨⟨j, hj, heq⟩, hne⟩; exact ⟨⟨j.succ, ⟨j, hj, rfl⟩, heq⟩, hne⟩
+      simp only [f, hcard, gComp, hgraph]
+  · symm
+    rw [Finset.mul_sum]
+    refine Finset.sum_bij (fun S _ => insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) ?_ ?_ ?_ ?_
+    · intro S _
+      simp only [Finset.mem_filter, Finset.mem_powerset, Finset.subset_univ, true_and,
+        Finset.mem_insert, not_not, true_or]
+    · intro S1 _ S2 _ heq
+      ext j
+      have := Finset.ext_iff.mp heq j.succ
+      simp only [Finset.mem_insert, Fin.succ_ne_zero, false_or, Finset.mem_map,
+        Function.Embedding.coeFn_mk, Fin.succ_inj, exists_eq_right] at this
+      exact this
+    · intro T hT
+      have h0 : (0 : Fin (e :: rest).length) ∈ T := not_not.mp (Finset.mem_filter.mp hT).2
+      refine ⟨Finset.univ.filter (fun j : Fin rest.length => j.succ ∈ T),
+        Finset.mem_powerset.mpr (Finset.subset_univ _), ?_⟩
+      ext i
+      cases i using Fin.cases with
+      | zero => simp [h0]
+      | succ j =>
+        simp only [Finset.mem_insert, Fin.succ_ne_zero, false_or, Finset.mem_map,
+          Function.Embedding.coeFn_mk, Finset.mem_filter, Finset.mem_univ, true_and, Fin.succ_inj,
+          exists_eq_right]
+    · intro S _
+      have h0not : (0 : Fin (e :: rest).length) ∉ S.map ⟨Fin.succ, Fin.succ_injective _⟩ := by
+        simp only [Finset.mem_map, Function.Embedding.coeFn_mk]
+        rintro ⟨j, _, hj⟩; exact Fin.succ_ne_zero j hj
+      have hcard : (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)).card = S.card + 1 := by
+        rw [Finset.card_insert_of_notMem h0not, Finset.card_map]
+      simp only [f, hcard, pow_succ]
+      ring
 
-lemma rcList_loop (n : ℕ) (es : List (ℕ × ℕ)) (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n)
-    (k : Fin es.length) (hloop : (es.get k).1 = (es.get k).2) (q : ℝ) :
-    rcList n es hwf q (-q) =
-      (1 - q) * rcList n (removeAt k.1 es) (fun e he => hwf e (removeAt_mem he)) q (-q) := by
-  have hsp := rcList_split_at n es hwf k q (-q)
+lemma listZ_cons_loop (u : Fin 10) (rest : List (Fin 10 × Fin 10)) (q : ℝ) :
+    listZ ((u, u) :: rest) q (-q) = (1 - q) * listZ rest q (-q) := by
+  classical
+  have hsp := listZ_cons_split (u, u) rest q (-q)
   dsimp only at hsp
   rw [hsp]
-  let rest := removeAt k.1 es
-  let a' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem _ i))).1⟩
-  let b' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem _ i))).2⟩
-  have heq : (⟨(es.get k).1, (hwf _ (List.get_mem es k)).1⟩ : Fin n) =
-      ⟨(es.get k).2, (hwf _ (List.get_mem es k)).2⟩ := Fin.ext hloop
-  have hsum : (∑ A ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
-      q ^ (if (graphOf a' b' A).Reachable
-        ⟨(es.get k).1, (hwf _ (List.get_mem es k)).1⟩ ⟨(es.get k).2, (hwf _ (List.get_mem es k)).2⟩
-        then comp a' b' A else comp a' b' A - 1) * (-q) ^ A.card) =
-      rcList n rest (fun e he => hwf e (removeAt_mem he)) q (-q) := by
-    unfold rcList rc
-    refine Finset.sum_congr rfl ?_
-    intro A _
-    rw [heq, if_pos (SimpleGraph.Reachable.refl _)]
+  have hsum : (∑ S ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
+      q ^ gComp (fun i : Fin ((u, u) :: rest).length => (((u, u) :: rest).get i).1)
+        (fun i : Fin ((u, u) :: rest).length => (((u, u) :: rest).get i).2)
+        (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) * (-q) ^ S.card) =
+      listZ rest q (-q) := by
+    unfold listZ
+    apply Finset.sum_congr rfl
+    intro S _
+    have hgraph : edgeGraph (fun i : Fin ((u, u) :: rest).length => (((u, u) :: rest).get i).1)
+        (fun i : Fin ((u, u) :: rest).length => (((u, u) :: rest).get i).2)
+        (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) =
+        edgeGraph (fun i : Fin rest.length => (rest.get i).1)
+          (fun i : Fin rest.length => (rest.get i).2) S := by
+      ext x y
+      simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_insert,
+        Finset.mem_map, Function.Embedding.coeFn_mk]
+      constructor
+      · rintro ⟨⟨i, rfl | ⟨j, hj, rfl⟩, heq⟩, hne⟩
+        · rcases Sym2.eq_iff.mp heq with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact absurd rfl hne
+        · exact ⟨⟨j, hj, heq⟩, hne⟩
+      · rintro ⟨⟨j, hj, heq⟩, hne⟩
+        exact ⟨⟨j.succ, Or.inr ⟨j, hj, rfl⟩, heq⟩, hne⟩
+    rw [gComp, gComp, hgraph]
   rw [hsum]; ring
 
-lemma rcList_delete_contract (n : ℕ) (es : List (ℕ × ℕ)) (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n)
-    (k : Fin es.length) (hne : (es.get k).1 ≠ (es.get k).2) (q : ℝ) :
-    let u := (es.get k).1
-    let v := (es.get k).2
-    let rest := removeAt k.1 es
-    let hwf' : ∀ e ∈ rest, e.1 < n ∧ e.2 < n := fun e he => hwf e (removeAt_mem he)
-    let hwfC : ∀ e ∈ contractEdges u v rest, e.1 < n - 1 ∧ e.2 < n - 1 := by
-      intro e he
-      rcases List.mem_map.mp he with ⟨e₀, he₀, rfl⟩
-      have h0 := hwf' e₀ he₀
-      have hu : u < n := (hwf _ (List.get_mem es k)).1
-      have hv : v < n := (hwf _ (List.get_mem es k)).2
-      constructor <;> (dsimp [contractVertex]; split_ifs <;> omega)
-    rcList n es hwf q (-q) =
-      rcList n rest hwf' q (-q) + (-q) * rcList (n - 1) (contractEdges u v rest) hwfC q (-q) := by
-  intro u v rest hwf' hwfC
-  have hsp := rcList_split_at n es hwf k q (-q)
+lemma listZ_cons_nonloop {u w : Fin 10} (h : u ≠ w) (rest : List (Fin 10 × Fin 10)) (q : ℝ) :
+    listZ ((u, w) :: rest) q (-q) = listZ rest q (-q) - listZ (contractEdges u w rest) q (-q) := by
+  classical
+  have hsp := listZ_cons_split (u, w) rest q (-q)
   dsimp only at hsp
   rw [hsp]
-  congr 1
-  -- Build TwoTerm G from rest with terminals s = u, t = v
-  let hu : u < n := (hwf _ (List.get_mem es k)).1
-  let hv : v < n := (hwf _ (List.get_mem es k)).2
-  let G : TwoTerm :=
-    { V := Fin n
-      E := Fin rest.length
-      a := fun i => ⟨(rest.get i).1, (hwf' _ (List.get_mem rest i)).1⟩
-      b := fun i => ⟨(rest.get i).2, (hwf' _ (List.get_mem rest i)).2⟩
-      s := ⟨u, hu⟩
-      t := ⟨v, hv⟩
-      hst := fun h => hne (congrArg Fin.val h) }
-  -- Show the inner sum equals rc G.closeA G.closeB q (-q)
-  have h1 : (∑ A ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
-      q ^ (if (graphOf G.a G.b A).Reachable G.s G.t then comp G.a G.b A else comp G.a G.b A - 1) *
-        (-q) ^ A.card) = rc G.closeA G.closeB q (-q) := by
-    unfold rc
-    refine Finset.sum_congr rfl ?_
-    intro A _
-    have hcl := TwoTerm.comp_close G A
-    by_cases hr : (graphOf G.a G.b A).Reachable G.s G.t
-    · have hc := TwoTerm.comp_eq_intComp_add_one G A hr
-      simp only [hr, ↓reduceIte]
-      rw [hcl, hc]
-    · have hc := TwoTerm.comp_eq_intComp_add_two G A hr
-      simp only [hr, ↓reduceIte]
-      rw [hcl, hc]; simp
-  -- Show rc G.closeA G.closeB q (-q) = rcList (n - 1) (contractEdges u v rest) hwfC q (-q) via rc_congr
-  have h2 : rc G.closeA G.closeB q (-q) = rcList (n - 1) (contractEdges u v rest) hwfC q (-q) := by
-    let eV : {x : Fin n // x ≠ (⟨v, hv⟩ : Fin n)} ≃ Fin (n - 1) :=
-      { toFun := fun ⟨x, hx⟩ =>
-          ⟨if v < x.1 then x.1 - 1 else x.1, by
-            have hxv : x.1 ≠ v := fun h => hx (Fin.ext h)
-            have hx2 : x.1 < n := x.2
-            split_ifs <;> omega⟩
-        invFun := fun y =>
-          ⟨⟨if y.1 < v then y.1 else y.1 + 1, by have hy2 : y.1 < n - 1 := y.2; split_ifs <;> omega⟩, by
-            intro h
-            have hEq : (if y.1 < v then y.1 else y.1 + 1) = v := congrArg Fin.val h
-            split_ifs at hEq <;> omega⟩
-        left_inv := fun ⟨x, hx⟩ => by
-          apply Subtype.ext; apply Fin.ext
-          have hxv : x.1 ≠ v := fun h => hx (Fin.ext h)
-          change (if (if v < x.1 then x.1 - 1 else x.1) < v then
-              (if v < x.1 then x.1 - 1 else x.1) else (if v < x.1 then x.1 - 1 else x.1) + 1) = x.1
-          split_ifs <;> omega
-        right_inv := fun y => by
-          apply Fin.ext
-          change (if v < (if y.1 < v then y.1 else y.1 + 1) then
-              (if y.1 < v then y.1 else y.1 + 1) - 1 else (if y.1 < v then y.1 else y.1 + 1)) = y.1
-          split_ifs <;> omega }
-    let eE : Fin rest.length ≃ Fin (contractEdges u v rest).length :=
-      finCongr (by simp [contractEdges])
-    refine rc_congr G.closeA G.closeB _ _ eV eE ?_ ?_ q (-q)
-    · intro i
-      apply Fin.ext
-      have hlhs : ((contractEdges u v rest).get (eE i)).1 = contractVertex u v (rest.get i).1 := by
-        simp [contractEdges, eE]; rfl
-      change ((contractEdges u v rest).get (eE i)).1 =
-        (if v < (G.closeMap (G.a i)).1.1 then (G.closeMap (G.a i)).1.1 - 1 else (G.closeMap (G.a i)).1.1)
-      rw [hlhs]
-      have hga : (G.a i).1 = (rest.get i).1 := rfl
-      by_cases h1 : G.a i = G.t
-      · have hv1 : (rest.get i).1 = v := by rw [← hga, h1]
-        have hcm : (G.closeMap (G.a i)).1.1 = u := by rw [TwoTerm.closeMap, dif_pos h1]
-        rw [hcm, contractVertex, if_pos hv1]
-      · have hv1 : (rest.get i).1 ≠ v := fun h => h1 (Fin.ext h)
-        have hcm : (G.closeMap (G.a i)).1.1 = (rest.get i).1 := by simp [TwoTerm.closeMap, h1, hga]
-        rw [hcm, contractVertex, if_neg hv1]
-    · intro i
-      apply Fin.ext
-      have hlhs : ((contractEdges u v rest).get (eE i)).2 = contractVertex u v (rest.get i).2 := by
-        simp [contractEdges, eE]; rfl
-      change ((contractEdges u v rest).get (eE i)).2 =
-        (if v < (G.closeMap (G.b i)).1.1 then (G.closeMap (G.b i)).1.1 - 1 else (G.closeMap (G.b i)).1.1)
-      rw [hlhs]
-      have hgb : (G.b i).1 = (rest.get i).2 := rfl
-      by_cases h1 : G.b i = G.t
-      · have hv1 : (rest.get i).2 = v := by rw [← hgb, h1]
-        have hcm : (G.closeMap (G.b i)).1.1 = u := by rw [TwoTerm.closeMap, dif_pos h1]
-        rw [hcm, contractVertex, if_pos hv1]
-      · have hv1 : (rest.get i).2 ≠ v := fun h => h1 (Fin.ext h)
-        have hcm : (G.closeMap (G.b i)).1.1 = (rest.get i).2 := by simp [TwoTerm.closeMap, h1, hgb]
-        rw [hcm, contractVertex, if_neg hv1]
-  rw [h1, h2]
+  set a0 := fun i : Fin ((u, w) :: rest).length => (((u, w) :: rest).get i).1
+  set b0 := fun i : Fin ((u, w) :: rest).length => (((u, w) :: rest).get i).2
+  set ar := fun i : Fin rest.length => (rest.get i).1
+  set br := fun i : Fin rest.length => (rest.get i).2
+  set ac := fun i : Fin (contractEdges u w rest).length => ((contractEdges u w rest).get i).1
+  set bc := fun i : Fin (contractEdges u w rest).length => ((contractEdges u w rest).get i).2
+  have hlen : (contractEdges u w rest).length = rest.length := List.length_map _
+  have hterm : ∀ S : Finset (Fin rest.length),
+      gComp a0 b0 (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) + 1 =
+      gComp (fun i : Fin rest.length => if ar i = w then u else ar i)
+        (fun i : Fin rest.length => if br i = w then u else br i) S := by
+    intro S
+    have hins := gComp_insert_eq a0 b0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩) 0
+    have hgraph : edgeGraph a0 b0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩) = edgeGraph ar br S := by
+      ext x y
+      simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq, Finset.mem_map,
+        Function.Embedding.coeFn_mk]
+      constructor
+      · rintro ⟨⟨i, ⟨j, hj, rfl⟩, heq⟩, hne⟩; exact ⟨⟨j, hj, heq⟩, hne⟩
+      · rintro ⟨⟨j, hj, heq⟩, hne⟩; exact ⟨⟨j.succ, ⟨j, hj, rfl⟩, heq⟩, hne⟩
+    have hgc0 : gComp a0 b0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩) = gComp ar br S := by
+      rw [gComp, gComp, hgraph]
+    have hcon := gComp_contract_eq ar br u w h S
+    have hge1 : 1 ≤ gComp ar br S := by
+      rw [gComp, Nat.card_eq_fintype_card]
+      have := Fintype.card_pos_iff.mpr ⟨(edgeGraph ar br S).connectedComponentMk u⟩
+      omega
+    have ha00 : a0 0 = u := rfl
+    have hb00 : b0 0 = w := rfl
+    rw [ha00, hb00, hgraph, hgc0] at hins
+    change gComp (fun i : Fin rest.length => if ar i = w then u else ar i)
+      (fun i : Fin rest.length => if br i = w then u else br i) S = _ at hcon
+    by_cases hr : (edgeGraph ar br S).Reachable u w
+    · rw [if_pos hr] at hins hcon; omega
+    · rw [if_neg hr] at hins hcon
+      have hge2 : 2 ≤ gComp ar br S := by
+        have hne : (edgeGraph ar br S).connectedComponentMk u ≠
+            (edgeGraph ar br S).connectedComponentMk w :=
+          fun heq => hr (SimpleGraph.ConnectedComponent.exact heq)
+        have := Fintype.one_lt_card_iff.mpr ⟨_, _, hne⟩
+        rw [gComp, Nat.card_eq_fintype_card]; omega
+      omega
+  have hsum : (-q) * (∑ S ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
+      q ^ gComp a0 b0 (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) * (-q) ^ S.card) =
+      - listZ (contractEdges u w rest) q (-q) := by
+    rw [neg_mul, Finset.mul_sum]
+    congr 1
+    unfold listZ
+    let eFin : Fin rest.length ≃ Fin (contractEdges u w rest).length :=
+      ⟨fun i => ⟨i.1, by rw [hlen]; exact i.2⟩,
+       fun i => ⟨i.1, by rw [← hlen]; exact i.2⟩,
+       fun _ => rfl, fun _ => rfl⟩
+    let eSet : Finset (Fin rest.length) ≃ Finset (Fin (contractEdges u w rest).length) :=
+      ⟨fun S => S.map eFin.toEmbedding, fun S => S.map eFin.symm.toEmbedding,
+        fun S => by ext i; simp, fun S => by ext i; simp⟩
+    refine Finset.sum_bij (fun S _ => eSet S)
+      (fun _ _ => Finset.mem_powerset.mpr (Finset.subset_univ _))
+      (fun _ _ _ _ h => eSet.injective h)
+      (fun S _ => ⟨eSet.symm S, Finset.mem_powerset.mpr (Finset.subset_univ _), eSet.apply_symm_apply S⟩)
+      (fun S _ => ?_)
+    have hcard : S.card = (eSet S).card := (Finset.card_map _).symm
+    have hgc : gComp (fun i : Fin rest.length => if ar i = w then u else ar i)
+        (fun i : Fin rest.length => if br i = w then u else br i) S =
+        gComp ac bc (eSet S) := by
+      have hgraph : edgeGraph (fun i : Fin rest.length => if ar i = w then u else ar i)
+          (fun i : Fin rest.length => if br i = w then u else br i) S =
+          edgeGraph ac bc (eSet S) := by
+        have hget : ∀ i : Fin rest.length,
+            ac (eFin i) = (if ar i = w then u else ar i) ∧
+            bc (eFin i) = (if br i = w then u else br i) := fun i => by
+          have h1 : (contractEdges u w rest).get (eFin i) =
+              (if (rest.get i).1 = w then u else (rest.get i).1,
+               if (rest.get i).2 = w then u else (rest.get i).2) := by
+            simp only [contractEdges, List.get_eq_getElem, List.getElem_map]; rfl
+          exact ⟨congrArg Prod.fst h1, congrArg Prod.snd h1⟩
+        ext x y
+        simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+        constructor
+        · rintro ⟨⟨i, hi, heq⟩, hne⟩
+          refine ⟨⟨eFin i, Finset.mem_map.mpr ⟨i, hi, rfl⟩, ?_⟩, hne⟩
+          rw [(hget i).1, (hget i).2]; exact heq
+        · rintro ⟨⟨j, hj, heq⟩, hne⟩
+          rcases Finset.mem_map.mp hj with ⟨i, hi, rfl⟩
+          refine ⟨⟨i, hi, ?_⟩, hne⟩
+          change s(x, y) = s(ac (eFin i), bc (eFin i)) at heq
+          rwa [(hget i).1, (hget i).2] at heq
+      rw [gComp, gComp, hgraph]
+    have hpow : q * q ^ gComp a0 b0 (insert 0 (S.map ⟨Fin.succ, Fin.succ_injective _⟩)) =
+        q ^ gComp ac bc (eSet S) := by
+      rw [← pow_succ', hterm S, hgc]
+    rw [← mul_assoc, hpow, hcard]
+  linarith
 
-lemma findLoopIdx_some_eq {es : List (ℕ × ℕ)} {idx : ℕ} (h : findLoopIdx es = some idx) :
-    ∃ hlt : idx < es.length, (es.get ⟨idx, hlt⟩).1 = (es.get ⟨idx, hlt⟩).2 := by
-  induction es generalizing idx with
-  | nil => simp [findLoopIdx] at h
-  | cons e t ih =>
-    rcases e with ⟨u, v⟩
-    simp only [findLoopIdx] at h
-    split_ifs at h with huv
-    · injection h with h0; subst h0
-      exact ⟨by simp, by simpa using huv⟩
-    · cases h2 : findLoopIdx t with
-      | none => simp [h2] at h
-      | some k =>
-        simp [h2] at h; subst h
-        obtain ⟨hlt, heq⟩ := ih h2
-        exact ⟨by simp; omega, by simpa using heq⟩
+lemma contractEdges_eq_self {u w : Fin 10} {rest : List (Fin 10 × Fin 10)}
+    (hw : ∀ p ∈ rest, p.1 ≠ w ∧ p.2 ≠ w) :
+    contractEdges u w rest = rest := by
+  induction rest with
+  | nil => rfl
+  | cons p ps ih =>
+    have hp := hw p (List.mem_cons_self ..)
+    have hps : ∀ r ∈ ps, r.1 ≠ w ∧ r.2 ≠ w := fun r hr => hw r (List.mem_cons_of_mem p hr)
+    simp only [contractEdges, List.map_cons, if_neg hp.1, if_neg hp.2, Prod.mk.eta]
+    exact congrArg (List.cons p) (ih hps)
 
-lemma findLoopIdx_none_loopless {es : List (ℕ × ℕ)} (h : findLoopIdx es = none) :
-    ∀ e ∈ es, e.1 ≠ e.2 := by
-  induction es with
-  | nil => intro _ he; cases he
-  | cons e t ih =>
-    rcases e with ⟨u, v⟩
-    simp only [findLoopIdx] at h
-    split_ifs at h with huv
-    have ht : findLoopIdx t = none := by
-      cases h2 : findLoopIdx t with
-      | none => rfl
-      | some k => rw [h2] at h; simp at h
-    intro e' he'
-    rcases List.mem_cons.mp he' with hEq | ht'
-    · subst hEq; simpa using huv
-    · exact ih ht e' ht'
+lemma listZ_cons_bridge_right {u w : Fin 10} (h : u ≠ w) {rest : List (Fin 10 × Fin 10)}
+    (hw : ∀ p ∈ rest, p.1 ≠ w ∧ p.2 ≠ w) (q : ℝ) :
+    listZ ((u, w) :: rest) q (-q) = 0 := by
+  rw [listZ_cons_nonloop h, contractEdges_eq_self hw, sub_self]
 
-lemma degOf_eq_sum (es : List (ℕ × ℕ)) (x : ℕ) :
-    degOf es x = ∑ i : Fin es.length,
-      ((if (es.get i).1 = x then 1 else 0) + (if (es.get i).2 = x then 1 else 0)) := by
-  have hfold : ∀ (l : List (ℕ × ℕ)) (acc : ℕ),
-      l.foldl (fun a e => a + (if e.1 = x then 1 else 0) + (if e.2 = x then 1 else 0)) acc =
-      acc + ∑ i : Fin l.length,
-        ((if (l.get i).1 = x then 1 else 0) + (if (l.get i).2 = x then 1 else 0)) := by
-    intro l
-    induction l with
-    | nil => intro acc; simp
-    | cons e t ih =>
-      intro acc
-      rw [List.foldl_cons, ih]
-      have hsum : (∑ i : Fin (e :: t).length,
-          ((if ((e :: t).get i).1 = x then 1 else 0) + (if ((e :: t).get i).2 = x then 1 else 0))) =
-          ((if e.1 = x then 1 else 0) + (if e.2 = x then 1 else 0)) +
-          ∑ i : Fin t.length, ((if (t.get i).1 = x then 1 else 0) + (if (t.get i).2 = x then 1 else 0)) :=
-        Fin.sum_univ_succ (n := t.length)
-          (fun i : Fin (t.length + 1) =>
-            (if ((e :: t).get i).1 = x then 1 else 0) + (if ((e :: t).get i).2 = x then 1 else 0))
-      rw [hsum]; omega
-  simpa [degOf] using hfold es 0
+lemma listZ_cons_bridge_left {u w : Fin 10} (h : u ≠ w) {rest : List (Fin 10 × Fin 10)}
+    (hu : ∀ p ∈ rest, p.1 ≠ u ∧ p.2 ≠ u) (q : ℝ) :
+    listZ ((u, w) :: rest) q (-q) = 0 := by
+  rw [listZ_flip_head, listZ_cons_bridge_right h.symm hu]
 
-lemma rcList_deg1_zero (n : ℕ) (es : List (ℕ × ℕ)) (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n)
-    (hnoloop : findLoopIdx es = none) (hdeg : hasDeg1 n es = true) (q : ℝ) :
-    rcList n es hwf q (-q) = 0 := by
-  simp only [hasDeg1, List.any_eq_true, List.mem_range, beq_iff_eq] at hdeg
-  obtain ⟨x, hxn, hxdeg⟩ := hdeg
-  rw [degOf_eq_sum] at hxdeg
-  -- There exists a unique index k : Fin es.length touching x
-  have hex : ∃ k : Fin es.length, (es.get k).1 = x ∨ (es.get k).2 = x := by
-    by_contra hnone
-    push Not at hnone
-    have h0 : ∑ i : Fin es.length,
-        ((if (es.get i).1 = x then 1 else 0) + (if (es.get i).2 = x then 1 else 0)) = 0 :=
-      Finset.sum_eq_zero (fun i _ => by rw [if_neg (hnone i).1, if_neg (hnone i).2]; rfl)
-    omega
-  obtain ⟨k, hk⟩ := hex
-  have hk_ne : (es.get k).1 ≠ (es.get k).2 := findLoopIdx_none_loopless hnoloop _ (List.get_mem es k)
-  have hk_term : (if (es.get k).1 = x then 1 else 0) + (if (es.get k).2 = x then 1 else 0) = 1 := by
-    rcases hk with h1 | h2
-    · have h2 : (es.get k).2 ≠ x := fun h => hk_ne (h1.trans h.symm)
-      rw [if_pos h1, if_neg h2]
-    · have h1 : (es.get k).1 ≠ x := fun h => hk_ne (h.trans h2.symm)
-      rw [if_neg h1, if_pos h2]
-  have hother : ∀ i : Fin es.length, i ≠ k → (es.get i).1 ≠ x ∧ (es.get i).2 ≠ x := by
-    intro i hi
-    have hle : ((if (es.get k).1 = x then 1 else 0) + (if (es.get k).2 = x then 1 else 0)) +
-        ((if (es.get i).1 = x then 1 else 0) + (if (es.get i).2 = x then 1 else 0)) ≤
-        ∑ j : Fin es.length,
-          ((if (es.get j).1 = x then 1 else 0) + (if (es.get j).2 = x then 1 else 0)) := by
-      have hsub : ({k, i} : Finset (Fin es.length)) ⊆ Finset.univ := Finset.subset_univ _
-      have := Finset.sum_le_sum_of_subset (f := fun j : Fin es.length =>
-        (if (es.get j).1 = x then 1 else 0) + (if (es.get j).2 = x then 1 else 0)) hsub
-      rw [Finset.sum_pair hi.symm] at this
-      exact this
-    rw [hk_term, hxdeg] at hle
-    constructor
-    · intro h1; rw [if_pos h1] at hle; omega
-    · intro h2; rw [if_pos h2] at hle; omega
-  -- Now apply rcList_split_at k: in rest, NO edge touches x!
-  have hsp := rcList_split_at n es hwf k q (-q)
-  dsimp only at hsp
-  rw [hsp]
-  let rest := removeAt k.1 es
-  let a' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem rest i))).1⟩
-  let b' : Fin rest.length → Fin n := fun i => ⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem rest i))).2⟩
-  have hrest_no_x : ∀ i : Fin rest.length, (rest.get i).1 ≠ x ∧ (rest.get i).2 ≠ x := by
-    intro i
-    rw [removeAt_get es k i]
-    refine hother _ ?_
-    intro hEq
-    have := congrArg Fin.val hEq
-    dsimp at this; split_ifs at this <;> omega
-  have hnot_reach : ∀ A : Finset (Fin rest.length),
-      ¬ (graphOf a' b' A).Reachable
-        ⟨(es.get k).1, (hwf _ (List.get_mem es k)).1⟩
-        ⟨(es.get k).2, (hwf _ (List.get_mem es k)).2⟩ := by
-    intro A hr
-    have hisol : ∀ u w : Fin n, (graphOf a' b' A).Reachable u w → u.1 = x → w.1 = x := by
-      intro u w ⟨p⟩ hu
-      cases p with
-      | nil => exact hu
-      | cons hadj _ =>
-        rw [graphOf_adj] at hadj
-        rcases hadj with ⟨_, i, _, ⟨h1, _⟩ | ⟨_, h2⟩⟩
-        · exact False.elim ((hrest_no_x i).1 ((congrArg Fin.val h1).trans hu))
-        · exact False.elim ((hrest_no_x i).2 ((congrArg Fin.val h2).trans hu))
-    rcases hk with h1 | h2
-    · exact hk_ne (h1.trans (hisol _ _ hr h1).symm)
-    · exact hk_ne ((hisol _ _ hr.symm h2).trans h2.symm)
-  have hsum2 : (∑ A ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
-      q ^ (if (graphOf a' b' A).Reachable
-        ⟨(es.get k).1, (hwf _ (List.get_mem es k)).1⟩ ⟨(es.get k).2, (hwf _ (List.get_mem es k)).2⟩
-        then comp a' b' A else comp a' b' A - 1) * (-q) ^ A.card) =
-      ∑ A ∈ (Finset.univ : Finset (Fin rest.length)).powerset,
-        q ^ (comp a' b' A - 1) * (-q) ^ A.card := by
-    refine Finset.sum_congr rfl ?_
-    intro A _
-    rw [if_neg (hnot_reach A)]
-  rw [hsum2]
-  unfold rcList rc
-  rw [Finset.mul_sum, ← Finset.sum_add_distrib]
-  refine Finset.sum_eq_zero ?_
-  intro A _
-  have hpos : 1 ≤ comp
-      (fun i : Fin rest.length => (⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem rest i))).1⟩ : Fin n))
-      (fun i : Fin rest.length => (⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem rest i))).2⟩ : Fin n)) A := by
-    have hne : Nonempty (Fin n) := ⟨⟨x, hxn⟩⟩
-    have hneC : Nonempty (graphOf
-      (fun i : Fin rest.length => (⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem rest i))).1⟩ : Fin n))
-      (fun i : Fin rest.length => (⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem rest i))).2⟩ : Fin n)) A).ConnectedComponent :=
-      ⟨SimpleGraph.connectedComponentMk _ ⟨x, hxn⟩⟩
-    rw [comp, Nat.card_eq_fintype_card]
-    exact Fintype.card_pos
-  have hpow : q ^ comp
-      (fun i : Fin rest.length => (⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem rest i))).1⟩ : Fin n))
-      (fun i : Fin rest.length => (⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem rest i))).2⟩ : Fin n)) A =
-      q * q ^ (comp
-      (fun i : Fin rest.length => (⟨(rest.get i).1, (hwf _ (removeAt_mem (List.get_mem rest i))).1⟩ : Fin n))
-      (fun i : Fin rest.length => (⟨(rest.get i).2, (hwf _ (removeAt_mem (List.get_mem rest i))).2⟩ : Fin n)) A - 1) := by
-    rw [← pow_succ', Nat.sub_add_cancel hpos]
-  rw [hpow]; ring
+def degInList (v : Fin 10) (es : List (Fin 10 × Fin 10)) : ℕ :=
+  es.foldl (fun acc p => acc + (if p.1 == v then 1 else 0) + (if p.2 == v then 1 else 0)) 0
 
-lemma pickMinDegIdx_lt {es : List (ℕ × ℕ)} (hne : es ≠ []) : pickMinDegIdx es < es.length := by
-  have hgo : ∀ (l : List (ℕ × ℕ)) (i bi bd : ℕ), bi < es.length →
-      i + l.length ≤ es.length → pickMinDegIdx.go es i bi bd l < es.length := by
-    intro l
-    induction l with
-    | nil => intro _ _ _ hbi _; simpa [pickMinDegIdx.go] using hbi
-    | cons e t ih =>
-      intro i bi bd hbi hlen
-      rcases e with ⟨u, v⟩
-      simp only [pickMinDegIdx.go]
-      split_ifs
-      · exact ih (i + 1) i _ (by simp at hlen; omega) (by simp at hlen; omega)
-      · exact ih (i + 1) bi bd hbi (by simp at hlen; omega)
-  cases es with
-  | nil => exact absurd rfl hne
-  | cons e t =>
-    rcases e with ⟨u, v⟩
-    exact hgo t 1 0 _ (by simp) (by simp; omega)
+def findLoopIdxAux : List (Fin 10 × Fin 10) → ℕ → Option ℕ
+  | [], _ => none
+  | (u, w) :: rest, i => if u == w then some i else findLoopIdxAux rest (i + 1)
 
-lemma evalRCFlow_eq (fuel : ℕ) : ∀ (n : ℕ) (es : List (ℕ × ℕ))
-    (hwf : ∀ e ∈ es, e.1 < n ∧ e.2 < n) (_hlen : es.length < fuel) (q : ℝ),
-    polyEval (evalRCFlow fuel n es) q = rcList n es hwf q (-q) := by
-  induction fuel with
-  | zero => intro _ _ _ hlen _; omega
-  | succ fuel ih =>
-    intro n es hwf hlen q
-    cases es with
-    | nil =>
-      simp only [evalRCFlow, polyEval_powQ]
-      exact (rcList_nil n hwf q (-q)).symm
-    | cons e t =>
-      simp only [evalRCFlow]
-      cases hloop : findLoopIdx (e :: t) with
+def findBridgeIdxAux (allEs : List (Fin 10 × Fin 10)) : List (Fin 10 × Fin 10) → ℕ → Option ℕ
+  | [], _ => none
+  | (u, w) :: rest, i =>
+    if degInList u allEs == 1 || degInList w allEs == 1 then some i
+    else findBridgeIdxAux allEs rest (i + 1)
+
+def bestEdgeIdxAux (allEs : List (Fin 10 × Fin 10)) :
+    List (Fin 10 × Fin 10) → ℕ → ℕ → ℕ → ℕ
+  | [], _, bestIdx, _ => bestIdx
+  | (u, w) :: rest, i, bestIdx, bestScore =>
+    let sc := min (degInList u allEs) (degInList w allEs)
+    if sc < bestScore then bestEdgeIdxAux allEs rest (i + 1) i sc
+    else bestEdgeIdxAux allEs rest (i + 1) bestIdx bestScore
+
+def evalDC : ℕ → List (Fin 10 × Fin 10) → List ℤ
+  | 0, _ => [1]
+  | fuel + 1, es =>
+    match es with
+    | [] => [1]
+    | e0 :: rest0 =>
+      match findLoopIdxAux es 0 with
       | some idx =>
-        obtain ⟨hlt, heq⟩ := findLoopIdx_some_eq hloop
-        have hlen' : (removeAt idx (e :: t)).length < fuel := by
-          have := removeAt_length hlt; omega
-        rw [polyEval_mulOneSubQ, ih n (removeAt idx (e :: t))
-          (fun e' he' => hwf e' (removeAt_mem he')) hlen' q]
-        exact (rcList_loop n (e :: t) hwf ⟨idx, hlt⟩ heq q).symm
+        match splitAtEdge es idx with
+        | some ((u, w), rest) =>
+          if u = w then polyMulOneSubX (evalDC fuel rest)
+          else polySub (evalDC fuel rest) (evalDC fuel (contractEdges u w rest))
+        | none =>
+          if e0.1 = e0.2 then polyMulOneSubX (evalDC fuel rest0)
+          else polySub (evalDC fuel rest0) (evalDC fuel (contractEdges e0.1 e0.2 rest0))
       | none =>
-        by_cases hdeg : hasDeg1 n (e :: t) = true
-        · simp only [hdeg, ↓reduceIte, polyEval]
-          exact (rcList_deg1_zero n (e :: t) hwf hloop hdeg q).symm
-        · have hdegF : hasDeg1 n (e :: t) = false := Bool.eq_false_iff.mpr hdeg
-          simp only [hdegF, Bool.false_eq_true, ↓reduceIte]
-          have hlt : pickMinDegIdx (e :: t) < (e :: t).length :=
-            pickMinDegIdx_lt (List.cons_ne_nil e t)
-          have hgetD : (e :: t).getD (pickMinDegIdx (e :: t)) (0, 0) =
-              (e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩ := by
-            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]; rfl
-          have hne : ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).1 ≠
-              ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).2 :=
-            findLoopIdx_none_loopless hloop _ (List.get_mem (e :: t) ⟨pickMinDegIdx (e :: t), hlt⟩)
-          have hlen1 : (removeAt (pickMinDegIdx (e :: t)) (e :: t)).length < fuel := by
-            have := removeAt_length hlt; omega
-          have hlen2 : (contractEdges ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).1
-              ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).2
-              (removeAt (pickMinDegIdx (e :: t)) (e :: t))).length < fuel := by
-            simpa [contractEdges] using hlen1
-          have hwf' : ∀ e' ∈ removeAt (pickMinDegIdx (e :: t)) (e :: t), e'.1 < n ∧ e'.2 < n :=
-            fun e' he' => hwf e' (removeAt_mem he')
-          have hwfC : ∀ e' ∈ contractEdges ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).1
-              ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).2
-              (removeAt (pickMinDegIdx (e :: t)) (e :: t)), e'.1 < n - 1 ∧ e'.2 < n - 1 := by
-            intro e' he'
-            rcases List.mem_map.mp he' with ⟨e₀, he₀, rfl⟩
-            have h0 := hwf' e₀ he₀
-            have hu : ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).1 < n :=
-              (hwf _ (List.get_mem (e :: t) ⟨pickMinDegIdx (e :: t), hlt⟩)).1
-            have hv : ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).2 < n :=
-              (hwf _ (List.get_mem (e :: t) ⟨pickMinDegIdx (e :: t), hlt⟩)).2
-            have hcv : ∀ z : ℕ, z < n → contractVertex
-                ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).1
-                ((e :: t).get ⟨pickMinDegIdx (e :: t), hlt⟩).2 z < n - 1 := by
-              intro z hz
-              dsimp only [contractVertex]
-              split_ifs <;> omega
-            exact ⟨hcv e₀.1 h0.1, hcv e₀.2 h0.2⟩
-          rw [hgetD, polyEval_trim, polyEval_add, polyEval_mulNegQ,
-            ih n _ hwf' hlen1 q, ih (n - 1) _ hwfC hlen2 q]
-          exact (rcList_delete_contract n (e :: t) hwf ⟨pickMinDegIdx (e :: t), hlt⟩ hne q).symm
+        match findBridgeIdxAux es es 0 with
+        | some idx =>
+          match splitAtEdge es idx with
+          | some ((u, w), rest) =>
+            if u ≠ w ∧ (rest.all (fun p => p.1 != w && p.2 != w) ||
+                rest.all (fun p => p.1 != u && p.2 != u)) then []
+            else if u = w then polyMulOneSubX (evalDC fuel rest)
+            else polySub (evalDC fuel rest) (evalDC fuel (contractEdges u w rest))
+          | none =>
+            if e0.1 = e0.2 then polyMulOneSubX (evalDC fuel rest0)
+            else polySub (evalDC fuel rest0) (evalDC fuel (contractEdges e0.1 e0.2 rest0))
+        | none =>
+          let idx := bestEdgeIdxAux es es 0 0 100
+          match splitAtEdge es idx with
+          | some ((u, w), rest) =>
+            if u = w then polyMulOneSubX (evalDC fuel rest)
+            else polySub (evalDC fuel rest) (evalDC fuel (contractEdges u w rest))
+          | none =>
+            if e0.1 = e0.2 then polyMulOneSubX (evalDC fuel rest0)
+            else polySub (evalDC fuel rest0) (evalDC fuel (contractEdges e0.1 e0.2 rest0))
 
-/-! ### Petersen graph minus an edge -/
+lemma evalDC_sound (q : ℝ) : ∀ (fuel : ℕ) (es : List (Fin 10 × Fin 10)),
+    es.length ≤ fuel → listZ es q (-q) = q ^ 10 * polyEval (evalDC fuel es) q := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro es hlen
+    cases es with
+    | nil => simp [evalDC, polyEval, listZ_nil]
+    | cons _ _ => simp at hlen
+  | succ fuel ih =>
+    intro es hlen
+    cases es with
+    | nil => simp [evalDC, polyEval, listZ_nil]
+    | cons e0 rest0 =>
+      have hstep : ∀ (u w : Fin 10) (rest : List (Fin 10 × Fin 10)),
+          rest.length ≤ fuel →
+          listZ ((u, w) :: rest) q (-q) =
+            q ^ 10 * polyEval (if u = w then polyMulOneSubX (evalDC fuel rest)
+              else polySub (evalDC fuel rest) (evalDC fuel (contractEdges u w rest))) q := by
+        intro u w rest hrl
+        by_cases huw : u = w
+        · subst huw
+          rw [if_pos rfl, polyEval_polyMulOneSubX, listZ_cons_loop, ih rest hrl]; ring
+        · rw [if_neg huw, polyEval_polySub, listZ_cons_nonloop huw, ih rest hrl,
+            ih (contractEdges u w rest) (by rw [contractEdges, List.length_map]; exact hrl)]
+          ring
+      have hrl0 : rest0.length ≤ fuel := by simp at hlen; omega
+      simp only [evalDC]
+      cases findLoopIdxAux (e0 :: rest0) 0 with
+      | some idx =>
+        dsimp only
+        cases hsp : splitAtEdge (e0 :: rest0) idx with
+        | none => dsimp only; exact hstep e0.1 e0.2 rest0 hrl0
+        | some p =>
+          dsimp only
+          rcases p with ⟨⟨u, w⟩, rest⟩
+          rcases splitAtEdge_equiv (e0 :: rest0) idx (u, w) rest hsp with ⟨hprl, σ, hσ⟩
+          rw [listZ_equiv σ hσ]
+          exact hstep u w rest (by omega)
+      | none =>
+        dsimp only
+        cases findBridgeIdxAux (e0 :: rest0) (e0 :: rest0) 0 with
+        | some idx =>
+          dsimp only
+          cases hsp : splitAtEdge (e0 :: rest0) idx with
+          | none => dsimp only; exact hstep e0.1 e0.2 rest0 hrl0
+          | some p =>
+            dsimp only
+            rcases p with ⟨⟨u, w⟩, rest⟩
+            rcases splitAtEdge_equiv (e0 :: rest0) idx (u, w) rest hsp with ⟨hprl, σ, hσ⟩
+            rw [listZ_equiv σ hσ]
+            by_cases hbr : u ≠ w ∧ (rest.all (fun p => p.1 != w && p.2 != w) ||
+                rest.all (fun p => p.1 != u && p.2 != u)) = true
+            · rw [if_pos hbr, polyEval, mul_zero]
+              rcases hbr with ⟨huw, hor⟩
+              rcases Bool.or_eq_true_iff.mp hor with hw | hu
+              · refine listZ_cons_bridge_right huw (fun r hr => ?_) q
+                have h1 := List.all_eq_true.mp hw r hr
+                simp only [Bool.and_eq_true, bne_iff_ne] at h1
+                exact h1
+              · refine listZ_cons_bridge_left huw (fun r hr => ?_) q
+                have h1 := List.all_eq_true.mp hu r hr
+                simp only [Bool.and_eq_true, bne_iff_ne] at h1
+                exact h1
+            · rw [if_neg hbr]
+              exact hstep u w rest (by omega)
+        | none =>
+          dsimp only
+          cases hsp : splitAtEdge (e0 :: rest0) (bestEdgeIdxAux (e0 :: rest0) (e0 :: rest0) 0 0 100) with
+          | none => dsimp only; exact hstep e0.1 e0.2 rest0 hrl0
+          | some p =>
+            dsimp only
+            rcases p with ⟨⟨u, w⟩, rest⟩
+            rcases splitAtEdge_equiv (e0 :: rest0) _ (u, w) rest hsp with ⟨hprl, σ, hσ⟩
+            rw [listZ_equiv σ hσ]
+            exact hstep u w rest (by omega)
 
-lemma petersenOpenEdges_wf : ∀ e ∈ petersenOpenEdges, e.1 < 10 ∧ e.2 < 10 := by decide
+def petersenMinusEdges : List (Fin 10 × Fin 10) :=
+  [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0),
+   (5, 7), (7, 9), (9, 6), (6, 8), (8, 5),
+   (0, 5), (1, 6), (2, 7), (3, 8)]
 
-lemma petersenCloseEdges_wf : ∀ e ∈ petersenCloseEdges, e.1 < 9 ∧ e.2 < 9 := by decide
+lemma evalDC_petersenMinus :
+    evalDC 14 petersenMinusEdges = [-66, 157, -138, 58, -12, 1] := by
+  decide +kernel
 
-abbrev petersenMinusE : TwoTerm where
+lemma evalDC_petersenContract :
+    evalDC 14 (contractEdges 4 9 petersenMinusEdges) = [174, -463, 486, -267, 83, -14, 1] := by
+  decide +kernel
+
+def petersenMinusEdge : TTG where
   V := Fin 10
-  E := Fin petersenOpenEdges.length
-  a := fun i => ⟨(petersenOpenEdges.get i).1, (petersenOpenEdges_wf _ (List.get_mem _ i)).1⟩
-  b := fun i => ⟨(petersenOpenEdges.get i).2, (petersenOpenEdges_wf _ (List.get_mem _ i)).2⟩
-  s := ⟨0, by decide⟩
-  t := ⟨1, by decide⟩
-  hst := by decide
+  E := Fin petersenMinusEdges.length
+  a i := (petersenMinusEdges.get i).1
+  b i := (petersenMinusEdges.get i).2
+  x := 4
+  y := 9
+  hxy := by decide
 
-lemma petersenMinusE_loopless : petersenMinusE.Loopless := by
-  intro i; fin_cases i <;> decide
+lemma petersenMinusEdge_good : petersenMinusEdge.Good := by
+  refine ⟨?_, ?_⟩
+  · intro i; fin_cases i <;> decide
+  · intro i; fin_cases i <;> decide
 
-lemma petersenMinusE_noDirectEdge : petersenMinusE.NoDirectEdge := by
-  intro i; fin_cases i <;> decide
-
-lemma petersenMinusE_open_close (q : ℝ) :
-    rc petersenMinusE.a petersenMinusE.b q (-q) =
-      q ^ 10 * (q ^ 5 - 12 * q ^ 4 + 58 * q ^ 3 - 138 * q ^ 2 + 157 * q - 66) ∧
-    rc petersenMinusE.closeA petersenMinusE.closeB q (-q) =
-      q ^ 9 * (q ^ 6 - 14 * q ^ 5 + 83 * q ^ 4 - 267 * q ^ 3 + 486 * q ^ 2 - 463 * q + 174) := by
+lemma petersenMinusEdge_Z_neg_q (q : ℝ) :
+    petersenMinusEdge.Z q (-q) =
+      q ^ 10 * ((q - 1) * (q - 2) * (q - 3) * (q ^ 2 - 6 * q + 11)) ∧
+    petersenMinusEdge.identify.Z q (-q) =
+      q ^ 10 * ((q - 1) * (q - 2) * (q - 3) * (q ^ 2 - 6 * q + 11) +
+        (q - 1) * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10)) := by
   constructor
-  · have h := evalRCFlow_eq 15 10 petersenOpenEdges petersenOpenEdges_wf (by decide) q
-    rw [evalRCFlow_petersen_open] at h
-    unfold rcList at h
-    rw [← h]
-    simp only [polyEval]
-    norm_num
+  · have h1 : petersenMinusEdge.Z q (-q) = listZ petersenMinusEdges q (-q) := rfl
+    rw [h1, evalDC_sound q 14 petersenMinusEdges (by decide), evalDC_petersenMinus]
+    simp only [polyEval, Int.cast_neg, Int.cast_ofNat, Int.cast_one]
     ring
-  · have h := evalRCFlow_eq 15 9 petersenCloseEdges petersenCloseEdges_wf (by decide) q
-    rw [evalRCFlow_petersen_close] at h
-    have hcongr : rc petersenMinusE.closeA petersenMinusE.closeB q (-q) =
-        rcList 9 petersenCloseEdges petersenCloseEdges_wf q (-q) := by
-      let eV : petersenMinusE.closeV ≃ Fin 9 :=
-        { toFun := fun ⟨x, hx⟩ =>
-            ⟨if 1 < x.1 then x.1 - 1 else x.1, by
-              have hxv : x.1 ≠ 1 := fun h => hx (Fin.ext h)
-              split_ifs <;> omega⟩
-          invFun := fun y =>
-            ⟨⟨if y.1 < 1 then y.1 else y.1 + 1, by split_ifs <;> omega⟩, by
-              intro h; have := congrArg Fin.val h; dsimp at this; split_ifs at this <;> omega⟩
-          left_inv := fun ⟨x, hx⟩ => by
-            apply Subtype.ext; apply Fin.ext
-            have hxv : x.1 ≠ 1 := fun h => hx (Fin.ext h)
-            dsimp; split_ifs <;> omega
-          right_inv := fun y => by
-            apply Fin.ext; dsimp; split_ifs <;> omega }
-      let eE : Fin petersenOpenEdges.length ≃ Fin petersenCloseEdges.length :=
-        finCongr (by decide)
-      refine rc_congr petersenMinusE.closeA petersenMinusE.closeB _ _ eV eE ?_ ?_ q (-q)
-      · intro i; fin_cases i <;> decide
-      · intro i; fin_cases i <;> decide
-    rw [hcongr, ← h]
-    simp only [polyEval]
-    norm_num
+  · have h2 : petersenMinusEdge.identify.Z q (-q) =
+        listZ (contractEdges 4 9 petersenMinusEdges) q (-q) := by
+      classical
+      unfold TTG.Z listZ
+      have hlen : (contractEdges 4 9 petersenMinusEdges).length = petersenMinusEdges.length :=
+        List.length_map _
+      let eFin : Fin petersenMinusEdges.length ≃ Fin (contractEdges 4 9 petersenMinusEdges).length :=
+        ⟨fun i => ⟨i.1, by rw [hlen]; exact i.2⟩,
+         fun i => ⟨i.1, by rw [← hlen]; exact i.2⟩,
+         fun _ => rfl, fun _ => rfl⟩
+      let eSet : Finset (Fin petersenMinusEdges.length) ≃
+          Finset (Fin (contractEdges 4 9 petersenMinusEdges).length) :=
+        ⟨fun S => S.map eFin.toEmbedding, fun S => S.map eFin.symm.toEmbedding,
+          fun S => by ext i; simp, fun S => by ext i; simp⟩
+      refine Finset.sum_bij (fun S _ => eSet S)
+        (fun _ _ => Finset.mem_powerset.mpr (Finset.subset_univ _))
+        (fun _ _ _ _ h => eSet.injective h)
+        (fun S _ => ⟨eSet.symm S, Finset.mem_powerset.mpr (Finset.subset_univ _), eSet.apply_symm_apply S⟩)
+        (fun S _ => ?_)
+      have hcard : S.card = (eSet S).card := (Finset.card_map _).symm
+      have hget : ∀ i : Fin petersenMinusEdges.length,
+          ((contractEdges 4 9 petersenMinusEdges).get (eFin i)).1 = petersenMinusEdge.identify.a i ∧
+          ((contractEdges 4 9 petersenMinusEdges).get (eFin i)).2 = petersenMinusEdge.identify.b i := fun i => by
+        have h1 : (contractEdges 4 9 petersenMinusEdges).get (eFin i) =
+            (if (petersenMinusEdges.get i).1 = 9 then 4 else (petersenMinusEdges.get i).1,
+             if (petersenMinusEdges.get i).2 = 9 then 4 else (petersenMinusEdges.get i).2) := by
+          simp only [contractEdges, List.get_eq_getElem, List.getElem_map]; rfl
+        exact ⟨congrArg Prod.fst h1, congrArg Prod.snd h1⟩
+      have hgraph : edgeGraph petersenMinusEdge.identify.a petersenMinusEdge.identify.b S =
+          edgeGraph (fun i : Fin (contractEdges 4 9 petersenMinusEdges).length =>
+            ((contractEdges 4 9 petersenMinusEdges).get i).1)
+          (fun i : Fin (contractEdges 4 9 petersenMinusEdges).length =>
+            ((contractEdges 4 9 petersenMinusEdges).get i).2) (eSet S) := by
+        ext x y
+        simp only [edgeGraph, SimpleGraph.fromEdgeSet_adj, Set.mem_ofPred_eq]
+        constructor
+        · rintro ⟨⟨i, hi, heq⟩, hne⟩
+          refine ⟨⟨eFin i, Finset.mem_map.mpr ⟨i, hi, rfl⟩, ?_⟩, hne⟩
+          rw [(hget i).1, (hget i).2]; exact heq
+        · rintro ⟨⟨j, hj, heq⟩, hne⟩
+          rcases Finset.mem_map.mp hj with ⟨i, hi, rfl⟩
+          refine ⟨⟨i, hi, ?_⟩, hne⟩
+          change s(x, y) = s(((contractEdges 4 9 petersenMinusEdges).get (eFin i)).1,
+            ((contractEdges 4 9 petersenMinusEdges).get (eFin i)).2) at heq
+          rwa [(hget i).1, (hget i).2] at heq
+      rw [hcard, gComp, gComp, hgraph]; rfl
+    rw [h2, evalDC_sound q 14 (contractEdges 4 9 petersenMinusEdges) (by decide),
+      evalDC_petersenContract]
+    simp only [polyEval, Int.cast_neg, Int.cast_ofNat, Int.cast_one]
     ring
 
-lemma petersenMinusE_zSame_zDiff {q : ℝ} (hq0 : q ≠ 0) (hq1 : q ≠ 1) :
-    petersenMinusE.zSame q (-q) = q ^ 9 * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10) ∧
-    petersenMinusE.zDiff q (-q) = q ^ 8 * (q - 2) * (q - 3) * (2 * q ^ 2 - 13 * q + 29) := by
-  have hoc := petersenMinusE_open_close q
-  rw [TwoTerm.rc_open, TwoTerm.rc_close] at hoc
-  have hq1_ne : q - 1 ≠ 0 := sub_ne_zero.mpr hq1
-  have hdiff : q * (q - 1) * petersenMinusE.zDiff q (-q) =
-      q * (q - 1) * (q ^ 8 * (q - 2) * (q - 3) * (2 * q ^ 2 - 13 * q + 29)) := by
-    linear_combination hoc.1 - hoc.2
-  have hzd : petersenMinusE.zDiff q (-q) = q ^ 8 * (q - 2) * (q - 3) * (2 * q ^ 2 - 13 * q + 29) :=
-    mul_left_cancel₀ (mul_ne_zero hq0 hq1_ne) hdiff
-  have hsame : q * petersenMinusE.zSame q (-q) =
-      q * (q ^ 9 * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10)) := by
-    rw [hzd] at hoc
-    linear_combination hoc.2
-  exact ⟨mul_left_cancel₀ hq0 hsame, hzd⟩
-
-lemma petersenMinusE_vEff_bounds {q : ℝ} (h2 : 2 < q) (h4 : q < 4) (h3 : q ≠ 3) :
-    petersenMinusE.zDiff q (-q) ≠ 0 ∧
-    -2 < petersenMinusE.vEff q (-q) ∧ petersenMinusE.vEff q (-q) < 0 ∧
-    (q ^ 4 - 9 * q ^ 3 + 32 * q ^ 2 - 53 * q + 29 ≠ 0 → petersenMinusE.vEff q (-q) ≠ -1) := by
+lemma petersenMinusEdge_effWeight {q : ℝ} (hq2 : 2 < q) (hq4 : q < 4) (hq3 : q ≠ 3) :
+    petersenMinusEdge.B q (-q) ≠ 0 ∧
+    -q < petersenMinusEdge.A q (-q) / petersenMinusEdge.B q (-q) ∧
+    petersenMinusEdge.A q (-q) / petersenMinusEdge.B q (-q) < 0 := by
+  let Γ := petersenMinusEdge
+  obtain ⟨hZ, hId⟩ := petersenMinusEdge_Z_neg_q q
+  rw [TTG.Z_eq] at hZ
+  rw [TTG.Z_identify] at hId
+  set f1 := (q - 1) * (q - 2) * (q - 3) * (q ^ 2 - 6 * q + 11)
+  set FP := -((q - 1) * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10))
   have hq0 : q ≠ 0 := by linarith
-  have hq1 : q ≠ 1 := by linarith
-  have hsd := petersenMinusE_zSame_zDiff hq0 hq1
-  have hquad1 : 0 < q ^ 2 - 5 * q + 10 := by nlinarith
-  have hquad2 : 0 < 2 * q ^ 2 - 13 * q + 29 := by nlinarith
-  have hzd : petersenMinusE.zDiff q (-q) ≠ 0 := by
-    rw [hsd.2]
-    exact mul_ne_zero (mul_ne_zero (mul_ne_zero (pow_ne_zero 8 hq0) (by linarith))
-      (sub_ne_zero.mpr h3)) (ne_of_gt hquad2)
-  have hveff : petersenMinusE.vEff q (-q) =
-      q * (q - 4) * (q ^ 2 - 5 * q + 10) / (2 * q ^ 2 - 13 * q + 29) := by
-    unfold TwoTerm.vEff
-    rw [hsd.1, hsd.2]
-    have hq2 : q - 2 ≠ 0 := by linarith
-    have hq3 : q - 3 ≠ 0 := sub_ne_zero.mpr h3
-    have hq2p : 2 * q ^ 2 - 13 * q + 29 ≠ 0 := ne_of_gt hquad2
-    field_simp [hq0, hq2, hq3, hq2p]
-  refine ⟨hzd, ?_, ?_, ?_⟩
-  · rw [hveff, lt_div_iff₀ hquad2]
-    have h1 : q * (q - 4) * (q ^ 2 - 5 * q + 10) + 2 * (2 * q ^ 2 - 13 * q + 29) =
-        ((q - 3) ^ 2 + 3 / 2 * (q - 3)) ^ 2 + 19 / 4 * ((q - 3) + 6 / 19) ^ 2 + 67 / 19 := by ring
-    nlinarith [sq_nonneg ((q - 3) ^ 2 + 3 / 2 * (q - 3)), sq_nonneg ((q - 3) + 6 / 19)]
-  · rw [hveff, div_lt_iff₀ hquad2, zero_mul]
-    have hpos : 0 < q * (q ^ 2 - 5 * q + 10) := mul_pos (by linarith) hquad1
-    have hneg : q - 4 < 0 := by linarith
-    nlinarith
-  · intro hne heq
-    rw [hveff, div_eq_iff (ne_of_gt hquad2)] at heq
-    apply hne
-    linear_combination heq
+  have hq1 : 0 < q - 1 := by linarith
+  have hEq1 : Γ.A q (-q) + q * Γ.B q (-q) = q ^ 9 * f1 := by
+    have : q * (Γ.A q (-q) + q * Γ.B q (-q)) = q * (q ^ 9 * f1) := by
+      rw [hZ]; ring
+    exact mul_left_cancel₀ hq0 this
+  have hEq2 : Γ.A q (-q) + Γ.B q (-q) = q ^ 8 * (f1 - FP) := by
+    have : q ^ 2 * (Γ.A q (-q) + Γ.B q (-q)) = q ^ 2 * (q ^ 8 * (f1 - FP)) := by
+      rw [hId]; simp only [f1, FP]; ring
+    exact mul_left_cancel₀ (pow_ne_zero 2 hq0) this
+  have hA : (q - 1) * Γ.A q (-q) = -(q ^ 9 * FP) := by
+    have : (q - 1) * Γ.A q (-q) = q * (Γ.A q (-q) + Γ.B q (-q)) - (Γ.A q (-q) + q * Γ.B q (-q)) := by ring
+    rw [this, hEq1, hEq2]; ring
+  have hq9 : 0 < q ^ 9 := pow_pos (by linarith) 9
+  have hquad1 : 0 < q ^ 2 - 6 * q + 11 := by nlinarith
+  have hquad2 : 0 < q ^ 2 - 5 * q + 10 := by nlinarith
+  rcases lt_or_gt_of_ne hq3 with hlt3 | hgt3
+  · have hf1 : f1 < 0 := by
+      have h12 : 0 < (q - 1) * (q - 2) := mul_pos (by linarith) (by linarith)
+      have h123 : (q - 1) * (q - 2) * (q - 3) < 0 := mul_neg_of_pos_of_neg h12 (by linarith)
+      exact mul_neg_of_neg_of_pos h123 hquad1
+    have hFP : FP < 0 := by
+      have h12 : 0 < (q - 1) * (q - 2) := mul_pos (by linarith) (by linarith)
+      have h34 : 0 < (q - 3) * (q - 4) := mul_pos_of_neg_of_neg (by linarith) (by linarith)
+      have hpos : 0 < (q - 1) * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10) := by
+        have : (q - 1) * (q - 2) * (q - 3) * (q - 4) =
+            ((q - 1) * (q - 2)) * ((q - 3) * (q - 4)) := by ring
+        rw [this]; exact mul_pos (mul_pos h12 h34) hquad2
+      linarith
+    have hApos : 0 < Γ.A q (-q) := by nlinarith
+    have hsum_neg : Γ.A q (-q) + q * Γ.B q (-q) < 0 := by nlinarith
+    have hBneg : Γ.B q (-q) < 0 := by nlinarith
+    refine ⟨ne_of_lt hBneg, ?_, div_neg_of_pos_of_neg hApos hBneg⟩
+    rw [lt_div_iff_of_neg hBneg]; linarith
+  · have hf1 : 0 < f1 := by
+      have h12 : 0 < (q - 1) * (q - 2) := mul_pos (by linarith) (by linarith)
+      have h123 : 0 < (q - 1) * (q - 2) * (q - 3) := mul_pos h12 (by linarith)
+      exact mul_pos h123 hquad1
+    have hFP : 0 < FP := by
+      have h12 : 0 < (q - 1) * (q - 2) := mul_pos (by linarith) (by linarith)
+      have h123 : 0 < (q - 1) * (q - 2) * (q - 3) := mul_pos h12 (by linarith)
+      have hneg : (q - 1) * (q - 2) * (q - 3) * (q - 4) * (q ^ 2 - 5 * q + 10) < 0 :=
+        mul_neg_of_neg_of_pos (mul_neg_of_pos_of_neg h123 (by linarith)) hquad2
+      linarith
+    have hAneg : Γ.A q (-q) < 0 := by nlinarith
+    have hsum_pos : 0 < Γ.A q (-q) + q * Γ.B q (-q) := by nlinarith
+    have hBpos : 0 < Γ.B q (-q) := by nlinarith
+    refine ⟨ne_of_gt hBpos, ?_, div_neg_of_neg_of_pos hAneg hBpos⟩
+    rw [lt_div_iff₀ hBpos]; linarith
 
-/-! ## Section 4: Escape Lemma, All 15 Open Regions, and Main Theorem -/
+lemma TTG.serPow_loopless {F : TTG} (hL : F.Loopless) (k : ℕ) : (F.serPow k).Loopless := by
+  induction k with
+  | zero => exact hL
+  | succ m ih => exact (TTG.ser_good ih hL).1
 
-/-! ### 4A: Effective weights of parPow, serPow, par2, ser2 -/
+lemma TTG.serPow_ratio (F : TTG) (k : ℕ) (q v : ℝ) (hA : F.A q v ≠ 0) :
+    (F.serPow k).A q v ≠ 0 ∧
+    1 + q * ((F.serPow k).B q v / (F.serPow k).A q v) =
+      (1 + q / (F.A q v / F.B q v)) ^ (k + 1) := by
+  have hAB := F.serPow_A_B k q v
+  have hAk : (F.serPow k).A q v ≠ 0 := by rw [hAB.1]; exact pow_ne_zero _ hA
+  refine ⟨hAk, ?_⟩
+  have h1 : 1 + q * ((F.serPow k).B q v / (F.serPow k).A q v) =
+      ((F.serPow k).A q v + q * (F.serPow k).B q v) / (F.serPow k).A q v := by
+    field_simp [hAk]
+  rw [h1, hAB.2, hAB.1, ← div_pow]
+  congr 1
+  field_simp [hA]
 
-lemma parSingle_zDiff (k : ℕ) (q v : ℝ) :
-    (TwoTerm.parPow TwoTerm.singleEdge k).zDiff q v = 1 := by
-  rw [TwoTerm.parPow_zDiff, TwoTerm.singleEdge_zDiff, one_pow]
+lemma lem_GJ7_ttg {F : TTG} (hFL : F.Loopless) {q v : ℝ} (hq2 : 2 < q)
+    (hFB : F.B q v ≠ 0) (hv1 : -q < F.A q v / F.B q v) (hv2 : F.A q v / F.B q v < -2) :
+    ∃ s : ℕ, (((F.par F).serPow s).ser F).Good ∧
+      (((F.par F).serPow s).ser F).B q v ≠ 0 ∧
+      -1 < (((F.par F).serPow s).ser F).A q v / (((F.par F).serPow s).ser F).B q v ∧
+      (((F.par F).serPow s).ser F).A q v / (((F.par F).serPow s).ser F).B q v < 0 := by
+  set vF := F.A q v / F.B q v
+  have hFA : F.A q v ≠ 0 := by
+    intro h0; simp only [vF, h0, zero_div] at hv2; linarith
+  let H := F.par F
+  have hHL : H.Loopless := TTG.par_loopless hFL hFL
+  have hHB : H.B q v = F.B q v ^ 2 := by rw [(F.par_A_B F q v).2]; ring
+  have hHBne : H.B q v ≠ 0 := by rw [hHB]; exact pow_ne_zero 2 hFB
+  have hHv : H.A q v / H.B q v = vF * (vF + 2) := by
+    rw [(F.par_A_B F q v).1, hHB]; simp only [vF]; field_simp [hFB]; ring
+  have hHv_pos : 0 < H.A q v / H.B q v := by rw [hHv]; nlinarith
+  have hHA : H.A q v ≠ 0 := by
+    intro h0; rw [h0, zero_div] at hHv_pos; linarith
+  set r := 1 + q / (H.A q v / H.B q v)
+  have hr1 : 1 < r := by
+    have : 0 < q / (H.A q v / H.B q v) := div_pos (by linarith) hHv_pos
+    simp only [r]; linarith
+  set c := 1 + q / vF
+  have hc_neg : c < 0 := by
+    have : q / vF < -1 := by rw [div_lt_iff_of_neg (by linarith)]; linarith
+    simp only [c]; linarith
+  have htend : Filter.Tendsto (fun s : ℕ => r ^ (s + 1)) Filter.atTop Filter.atTop :=
+    (tendsto_pow_atTop_atTop_of_one_lt hr1).comp (Filter.tendsto_add_atTop_nat 1)
+  obtain ⟨s, hs⟩ := (htend.eventually (Filter.eventually_gt_atTop ((1 - q) / c))).exists
+  let G := (H.serPow s).ser F
+  have hGG : G.Good := TTG.ser_good (TTG.serPow_loopless hHL s) hFL
+  have hHs := H.serPow_A_B s q v
+  have hGA : G.A q v = H.A q v ^ (s + 1) * F.A q v := by
+    rw [(H.serPow s |>.ser_A_B F q v).1, hHs.1]
+  have hGAne : G.A q v ≠ 0 := by rw [hGA]; exact mul_ne_zero (pow_ne_zero _ hHA) hFA
+  have hGadd : G.A q v + q * G.B q v = (H.A q v + q * H.B q v) ^ (s + 1) * (F.A q v + q * F.B q v) := by
+    rw [(H.serPow s).ser_add F q v, hHs.2]
+  have hGratio : 1 + q * (G.B q v / G.A q v) = r ^ (s + 1) * c := by
+    have h1 : 1 + q * (G.B q v / G.A q v) = (G.A q v + q * G.B q v) / G.A q v := by
+      field_simp [hGAne]
+    rw [h1, hGadd, hGA, mul_div_mul_comm, ← div_pow]
+    congr 1
+    · congr 1; simp only [r]; field_simp [hHA, hHBne]
+    · simp only [c, vF]; field_simp [hFA, hFB]
+  have hlt : 1 + q * (G.B q v / G.A q v) < 1 - q := by
+    rw [hGratio]
+    have hmul := mul_lt_mul_of_neg_right hs hc_neg
+    rwa [div_mul_cancel₀ _ (ne_of_lt hc_neg)] at hmul
+  have hBA : G.B q v / G.A q v < -1 := by nlinarith
+  have hGBne : G.B q v ≠ 0 := by
+    intro h0; rw [h0, zero_div] at hBA; linarith
+  have hprod : (G.A q v / G.B q v) * (G.B q v / G.A q v) = 1 := by field_simp [hGAne, hGBne]
+  exact ⟨s, hGG, hGBne, by nlinarith, by nlinarith⟩
 
-lemma parSingle_vEff (k : ℕ) (q v : ℝ) :
-    1 + (TwoTerm.parPow TwoTerm.singleEdge k).vEff q v = (1 + v) ^ (k + 1) := by
-  unfold TwoTerm.vEff
-  rw [parSingle_zDiff, div_one]
-  have h := TwoTerm.parPow_zSame_add_zDiff TwoTerm.singleEdge k q v
-  rw [parSingle_zDiff, TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff] at h
-  linarith [show (v + 1) ^ (k + 1) = (1 + v) ^ (k + 1) by ring]
-
-lemma serSingle_zSame (s : ℕ) (q v : ℝ) :
-    (TwoTerm.serPow TwoTerm.singleEdge s).zSame q v = v ^ (s + 1) := by
-  rw [TwoTerm.serPow_zSame, TwoTerm.singleEdge_zSame]
-
-lemma serSingle_yEff (s : ℕ) {q v : ℝ} (hv : v ≠ 0) :
-    (TwoTerm.serPow TwoTerm.singleEdge s).yEff q v = (1 + q / v) ^ (s + 1) := by
-  unfold TwoTerm.yEff
-  rw [TwoTerm.serPow_zSame_add_q_zDiff, TwoTerm.serPow_zSame, TwoTerm.singleEdge_zSame,
-    TwoTerm.singleEdge_zDiff, mul_one]
-  have h : v + q = v * (1 + q / v) := by field_simp [hv]
-  rw [h, mul_pow]
-  field_simp [pow_ne_zero (s + 1) hv]
-
-lemma serSingle_zDiff_and_vEff (s : ℕ) {q v : ℝ} (hq : q ≠ 0) (hv : v ≠ 0)
-    (hden : (1 + q / v) ^ (s + 1) ≠ 1) :
-    (TwoTerm.serPow TwoTerm.singleEdge s).zDiff q v ≠ 0 ∧
-    (TwoTerm.serPow TwoTerm.singleEdge s).vEff q v = q / ((1 + q / v) ^ (s + 1) - 1) := by
-  have h1 := TwoTerm.serPow_zSame_add_q_zDiff TwoTerm.singleEdge s q v
-  rw [TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff, mul_one, serSingle_zSame] at h1
-  have h2 : v + q = v * (1 + q / v) := by field_simp [hv]
-  rw [h2, mul_pow] at h1
-  have hzd_eq : (TwoTerm.serPow TwoTerm.singleEdge s).zDiff q v =
-      v ^ (s + 1) * ((1 + q / v) ^ (s + 1) - 1) / q := by
-    rw [eq_div_iff hq]; linarith
-  have hzd : (TwoTerm.serPow TwoTerm.singleEdge s).zDiff q v ≠ 0 := by
-    rw [hzd_eq]
-    exact div_ne_zero (mul_ne_zero (pow_ne_zero _ hv) (sub_ne_zero.mpr hden)) hq
-  refine ⟨hzd, ?_⟩
-  unfold TwoTerm.vEff
-  rw [serSingle_zSame, hzd_eq]
-  have hpow : v ^ (s + 1) ≠ 0 := pow_ne_zero _ hv
-  have hsub : (1 + q / v) ^ (s + 1) - 1 ≠ 0 := sub_ne_zero.mpr hden
-  field_simp [hq, hpow, hsub]
-
-lemma par2_vEff (G : TwoTerm) {q v : ℝ} (hzd : G.zDiff q v ≠ 0) :
-    (TwoTerm.parallel G G).zDiff q v ≠ 0 ∧
-    (TwoTerm.parallel G G).vEff q v = G.vEff q v * (G.vEff q v + 2) := by
-  have hzd2 : (TwoTerm.parallel G G).zDiff q v ≠ 0 := by
-    rw [TwoTerm.parallel_zDiff]; exact mul_ne_zero hzd hzd
-  refine ⟨hzd2, ?_⟩
-  unfold TwoTerm.vEff
-  rw [TwoTerm.parallel_zSame, TwoTerm.parallel_zDiff]
-  field_simp [hzd]; ring
-
-lemma ser2_vEff (G : TwoTerm) {q v : ℝ} (hq : q ≠ 0) (hzd : G.zDiff q v ≠ 0)
-    (hden : 2 * G.vEff q v + q ≠ 0) :
-    (TwoTerm.series G G).zDiff q v ≠ 0 ∧
-    (TwoTerm.series G G).vEff q v = (G.vEff q v) ^ 2 / (2 * G.vEff q v + q) := by
-  have h1 := TwoTerm.series_zSame_add_q_zDiff G G q v
-  rw [TwoTerm.series_zSame] at h1
-  have hzd2_eq : (TwoTerm.series G G).zDiff q v =
-      (G.zDiff q v) ^ 2 * (2 * G.vEff q v + q) := by
-    unfold TwoTerm.vEff
-    have hq_eq : q * (TwoTerm.series G G).zDiff q v =
-        q * (G.zDiff q v * (2 * G.zSame q v + q * G.zDiff q v)) := by linarith
-    have hcancel := mul_left_cancel₀ hq hq_eq
-    rw [hcancel]; field_simp [hzd]
-  have hzd2 : (TwoTerm.series G G).zDiff q v ≠ 0 := by
-    rw [hzd2_eq]; exact mul_ne_zero (pow_ne_zero 2 hzd) hden
-  refine ⟨hzd2, ?_⟩
-  have h1' : (TwoTerm.series G G).vEff q v = (G.zSame q v) ^ 2 / ((G.zDiff q v) ^ 2 * (2 * G.vEff q v + q)) := by
-    change (TwoTerm.series G G).zSame q v / (TwoTerm.series G G).zDiff q v = _
-    rw [TwoTerm.series_zSame, hzd2_eq]
-    ring
-  rw [h1']
-  unfold TwoTerm.vEff
-  field_simp [hzd]
-
-/-! ### 4B: Iterated p2 ∘ s2 Escape Lemma for Regions VIII, VIII*, IX, IX* -/
-
-def p2 (u : ℝ) : ℝ := u * (u + 2)
-def s2 (q u : ℝ) : ℝ := u ^ 2 / (2 * u + q)
-
-def iterG (G : TwoTerm) : ℕ → TwoTerm
-  | 0 => G
-  | n + 1 => TwoTerm.parallel (TwoTerm.series (iterG G n) (iterG G n))
-                              (TwoTerm.series (iterG G n) (iterG G n))
-
-lemma iterG_loopless {G : TwoTerm} (h : G.Loopless) (n : ℕ) : (iterG G n).Loopless := by
-  induction n with
-  | zero => exact h
-  | succ n ih => exact TwoTerm.parallel_loopless (TwoTerm.series_loopless ih ih)
-                   (TwoTerm.series_loopless ih ih)
-
-def badSet (q : ℝ) : ℕ → Set ℝ
-  | 0 => {-q / 2, 0}
-  | n + 1 => {-q / 2, 0} ∪ {u | s2 q u = -2} ∪ {u | s2 q u = 0} ∪
-      {u | 2 * u + q ≠ 0 ∧ p2 (s2 q u) ∈ badSet q n}
-
-lemma finite_preimage_p2 (c : ℝ) : {u : ℝ | p2 u = c}.Finite := by
-  let P : Polynomial ℝ := Polynomial.X ^ 2 + Polynomial.C 2 * Polynomial.X - Polynomial.C c
-  have hPne : P ≠ 0 := by
-    intro h0
-    have h2 : P.coeff 2 = 0 := by rw [h0, Polynomial.coeff_zero]
-    simp [P] at h2
-  refine (P.roots.toFinset.finite_toSet).subset ?_
-  intro u hu
-  have hu' : u * (u + 2) = c := hu
-  simp only [Finset.mem_coe, Multiset.mem_toFinset, Polynomial.mem_roots hPne, Polynomial.IsRoot.def,
-    P, Polynomial.eval_sub, Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_mul,
-    Polynomial.eval_C, Polynomial.eval_X]
-  linarith
-
-lemma finite_preimage_s2 (q c : ℝ) : {u : ℝ | 2 * u + q ≠ 0 ∧ s2 q u = c}.Finite := by
-  let P : Polynomial ℝ := Polynomial.X ^ 2 - Polynomial.C (2 * c) * Polynomial.X - Polynomial.C (c * q)
-  have hPne : P ≠ 0 := by
-    intro h0
-    have h2 : P.coeff 2 = 0 := by rw [h0, Polynomial.coeff_zero]
-    simp [P] at h2
-  refine (P.roots.toFinset.finite_toSet).subset ?_
-  intro u ⟨hden, hu⟩
-  have hu' : u ^ 2 = c * (2 * u + q) := (div_eq_iff hden).mp hu
-  simp only [Finset.mem_coe, Multiset.mem_toFinset, Polynomial.mem_roots hPne, Polynomial.IsRoot.def,
-    P, Polynomial.eval_sub, Polynomial.eval_pow, Polynomial.eval_mul, Polynomial.eval_C,
-    Polynomial.eval_X]
-  linarith
-
-lemma finite_preimage_p2_s2 (q : ℝ) {S : Set ℝ} (hS : S.Finite) :
-    {u : ℝ | 2 * u + q ≠ 0 ∧ p2 (s2 q u) ∈ S}.Finite := by
-  have h1 : {w : ℝ | p2 w ∈ S}.Finite := by
-    have : {w : ℝ | p2 w ∈ S} = ⋃ c ∈ S, {w : ℝ | p2 w = c} := by ext w; simp
-    rw [this]; exact hS.biUnion (fun c _ => finite_preimage_p2 c)
-  have : {u : ℝ | 2 * u + q ≠ 0 ∧ p2 (s2 q u) ∈ S} =
-      ⋃ w ∈ {w : ℝ | p2 w ∈ S}, {u : ℝ | 2 * u + q ≠ 0 ∧ s2 q u = w} := by
-    ext u; simp
-  rw [this]; exact h1.biUnion (fun w _ => finite_preimage_s2 q w)
-
-lemma badSet_finite (q : ℝ) (n : ℕ) : (badSet q n).Finite := by
-  induction n with
-  | zero => unfold badSet; exact Set.toFinite _
-  | succ n ih =>
-    unfold badSet
-    refine (((Set.toFinite _).union ?_).union ?_).union (finite_preimage_p2_s2 q ih)
-    · refine ((finite_preimage_s2 q (-2)).union (Set.finite_singleton (-q / 2))).subset ?_
-      intro u hu
-      by_cases hden : 2 * u + q = 0
-      · exact Or.inr (by simp; linarith)
-      · exact Or.inl ⟨hden, hu⟩
-    · refine ((finite_preimage_s2 q 0).union (Set.finite_singleton (-q / 2))).subset ?_
-      intro u hu
-      by_cases hden : 2 * u + q = 0
-      · exact Or.inr (by simp; linarith)
-      · exact Or.inl ⟨hden, hu⟩
-
-lemma p2_s2_sub (q u : ℝ) (hden : 2 * u + q ≠ 0) :
-    p2 (s2 q u) - u = u * (u ^ 3 - 2 * q * u - q ^ 2) / (2 * u + q) ^ 2 := by
-  unfold p2 s2
-  have hden2 : (2 * u + q) ^ 2 ≠ 0 := pow_ne_zero 2 hden
-  rw [eq_div_iff hden2]
-  have h1 : u ^ 2 / (2 * u + q) * (2 * u + q) = u ^ 2 := div_mul_cancel₀ _ hden
-  calc (u ^ 2 / (2 * u + q) * (u ^ 2 / (2 * u + q) + 2) - u) * (2 * u + q) ^ 2
-      = (u ^ 2 / (2 * u + q) * (2 * u + q)) ^ 2 +
-          2 * (u ^ 2 / (2 * u + q) * (2 * u + q)) * (2 * u + q) -
-          u * (2 * u + q) ^ 2 := by ring
-    _ = (u ^ 2) ^ 2 + 2 * u ^ 2 * (2 * u + q) - u * (2 * u + q) ^ 2 := by rw [h1]
-    _ = u * (u ^ 3 - 2 * q * u - q ^ 2) := by ring
-
-lemma iterG_escape {q v c : ℝ} (hq0 : 0 < q) (_hq2 : q < 2) (hc : 0 < c)
-    (G₀ : TwoTerm) (hG0_loop : G₀.Loopless) (hG0_zd : G₀.zDiff q v ≠ 0)
-    (hu_lo : -1 < G₀.vEff q v) (hu_hi : G₀.vEff q v < -q / 2)
-    (hcubic : ∀ t ∈ Set.Icc (G₀.vEff q v) (-q / 2), t ^ 3 - 2 * q * t - q ^ 2 ≤ -c)
-    (N : ℕ) (hN : 8 / (q * c) < (N : ℝ))
-    (hgood : G₀.vEff q v ∉ badSet q N) :
-    ∃ (F_par F_ser : TwoTerm),
-      F_par.Loopless ∧ F_par.NoDirectEdge ∧ F_par.zDiff q v ≠ 0 ∧
-      (0 < F_par.vEff q v ∨ F_par.vEff q v < -2) ∧
-      F_ser.Loopless ∧ F_ser.zSame q v ≠ 0 ∧ 1 < |F_ser.yEff q v| := by
-  -- Prove by induction on k ≤ N that either we escaped before step k, or
-  -- iterG G₀ k has vEff ≥ u₀ + k * (q * c / 8) and ∉ badSet q (N - k)
-  have hstep : ∀ k : ℕ, k ≤ N →
-      (∃ (F_par F_ser : TwoTerm),
-        F_par.Loopless ∧ F_par.NoDirectEdge ∧ F_par.zDiff q v ≠ 0 ∧
-        (0 < F_par.vEff q v ∨ F_par.vEff q v < -2) ∧
-        F_ser.Loopless ∧ F_ser.zSame q v ≠ 0 ∧ 1 < |F_ser.yEff q v|) ∨
-      ((iterG G₀ k).zDiff q v ≠ 0 ∧
-       G₀.vEff q v + (k : ℝ) * (q * c / 8) ≤ (iterG G₀ k).vEff q v ∧
-       (iterG G₀ k).vEff q v < -q / 2 ∧
-       (iterG G₀ k).vEff q v ∉ badSet q (N - k)) := by
-    intro k hk
-    induction k with
-    | zero =>
-      right
-      refine ⟨hG0_zd, by simp [iterG], hu_hi, by simpa [iterG] using hgood⟩
-    | succ k ih =>
-      rcases ih (by omega) with hex | ⟨hzd_k, hge_k, hlt_k, hnot_k⟩
-      · exact Or.inl hex
-      · set Gk := iterG G₀ k
-        set uk := Gk.vEff q v
-        have hNk : N - k = (N - (k + 1)) + 1 := by omega
-        rw [hNk] at hnot_k
-        have hden : 2 * uk + q ≠ 0 := by linarith
-        have hs2_ne_neg2 : s2 q uk ≠ -2 := fun h => hnot_k (Or.inl (Or.inl (Or.inr h)))
-        have hs2_ne_0 : s2 q uk ≠ 0 := fun h => hnot_k (Or.inl (Or.inr h))
-        have hnext_not_bad : p2 (s2 q uk) ∉ badSet q (N - (k + 1)) :=
-          fun h => hnot_k (Or.inr ⟨hden, h⟩)
-        have hser := ser2_vEff Gk (ne_of_gt hq0) hzd_k hden
-        have hpar := par2_vEff (TwoTerm.series Gk Gk) hser.1
-        have hGk1_zd : (iterG G₀ (k + 1)).zDiff q v ≠ 0 := hpar.1
-        have hGk1_vEff : (iterG G₀ (k + 1)).vEff q v = p2 (s2 q uk) := by
-          change (TwoTerm.parallel (TwoTerm.series Gk Gk) (TwoTerm.series Gk Gk)).vEff q v = _
-          rw [hpar.2, hser.2]; rfl
-        have hGk_loop : Gk.Loopless := iterG_loopless hG0_loop k
-        have hser_loop : (TwoTerm.series Gk Gk).Loopless := TwoTerm.series_loopless hGk_loop hGk_loop
-        have hGk1_loop : (iterG G₀ (k + 1)).Loopless := iterG_loopless hG0_loop (k + 1)
-        -- Check whether s2 q uk < -2
-        by_cases hs_lt : s2 q uk < -2
-        · -- Escaped via s2 q uk < -2!
-          -- F_par = series Gk Gk (vEff < -2), F_ser = iterG G₀ (k + 1) (vEff = p2 (s2 q uk) > 0 => yEff > 1)
-          left
-          have hp2_pos : 0 < p2 (s2 q uk) := by unfold p2; nlinarith
-          have hzs1 : (iterG G₀ (k + 1)).zSame q v ≠ 0 := by
-            intro h0
-            have : (iterG G₀ (k + 1)).vEff q v = 0 := by unfold TwoTerm.vEff; rw [h0, zero_div]
+lemma lem_JGFlow_of_good {q v ε : ℝ} (hq2 : 2 < q) (hq4 : q < 4) (hv2 : v < -2) (hε : 0 < ε)
+    (F : TTG) (hFG : F.Good) (hFBne : F.B q v ≠ 0)
+    (hvF_lo : -q < F.A q v / F.B q v) (hvF_hi : F.A q v / F.B q v < 0) :
+    HasZero q v ε := by
+  set vF := F.A q v / F.B q v
+  by_cases h1 : -1 < vF
+  · exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε F hFG hFBne
+      (Or.inl ⟨hv2, h1, hvF_hi⟩)
+  · by_cases h2 : vF < -2
+    · obtain ⟨s, hGG, hGBne, hG1, hG2⟩ := lem_GJ7_ttg hFG.1 hq2 hFBne hvF_lo h2
+      exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε _ hGG hGBne
+        (Or.inl ⟨hv2, hG1, hG2⟩)
+    · by_cases h3 : vF = -1
+      · have hGG : (F.serPow 2).Good := TTG.ser_good (TTG.serPow_loopless hFG.1 1) hFG.1
+        have hFAne : F.A q v ≠ 0 := by intro h0; simp only [vF, h0, zero_div] at h3; linarith
+        obtain ⟨hGAne, hGr⟩ := F.serPow_ratio 2 q v hFAne
+        rw [show F.A q v / F.B q v = vF from rfl, h3, show (1 + q / (-1 : ℝ)) = 1 - q by ring] at hGr
+        have hlt : 1 + q * ((F.serPow 2).B q v / (F.serPow 2).A q v) < 1 - q := by
+          rw [hGr]
+          have : (1 - q) ^ (2 + 1) - (1 - q) = -(q - 1) * q * (q - 2) := by ring
+          have hpos : 0 < (q - 1) * q * (q - 2) := mul_pos (mul_pos (by linarith) (by linarith)) (by linarith)
+          linarith
+        have hBA : (F.serPow 2).B q v / (F.serPow 2).A q v < -1 := by nlinarith
+        have hGBne : (F.serPow 2).B q v ≠ 0 := by intro h0; rw [h0, zero_div] at hBA; linarith
+        have hprod : ((F.serPow 2).A q v / (F.serPow 2).B q v) *
+            ((F.serPow 2).B q v / (F.serPow 2).A q v) = 1 := by field_simp [hGAne, hGBne]
+        exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε (F.serPow 2) hGG hGBne
+          (Or.inl ⟨hv2, by nlinarith, by nlinarith⟩)
+      · by_cases h4 : vF = -2
+        · have hJL : (F.serPow 2).Loopless := TTG.serPow_loopless hFG.1 2
+          have hFAne : F.A q v ≠ 0 := by intro h0; simp only [vF, h0, zero_div] at h4; linarith
+          obtain ⟨hJAne, hJr⟩ := F.serPow_ratio 2 q v hFAne
+          rw [show F.A q v / F.B q v = vF from rfl, h4] at hJr
+          set t := 1 + q / (-2 : ℝ)
+          have ht_lo : -1 < t := by simp only [t]; linarith
+          have ht_hi : t < 0 := by simp only [t]; linarith
+          have htsq : 0 < t ^ 2 := sq_pos_of_neg ht_hi
+          have ht3_eq : t ^ 3 = t * t ^ 2 := by ring
+          have ht3_hi : t ^ 3 < 0 := by nlinarith
+          have ht3_lo : t < t ^ 3 := by nlinarith
+          have hqBA_hi : q * ((F.serPow 2).B q v / (F.serPow 2).A q v) < -1 := by linarith
+          have hqBA_lo : -(q / 2) < q * ((F.serPow 2).B q v / (F.serPow 2).A q v) := by
+            have : t = 1 - q / 2 := by simp only [t]; ring
             linarith
-          have hy1 : 1 < |(iterG G₀ (k + 1)).yEff q v| := by
-            have hy_eq : (iterG G₀ (k + 1)).yEff q v = 1 + q / (iterG G₀ (k + 1)).vEff q v := by
-              unfold TwoTerm.yEff TwoTerm.vEff; field_simp [hzs1, hGk1_zd]
-            rw [hy_eq, hGk1_vEff]
-            have hgt1 : 1 < 1 + q / p2 (s2 q uk) := by linarith [div_pos hq0 hp2_pos]
-            rw [abs_of_pos (lt_trans zero_lt_one hgt1)]; exact hgt1
-          exact ⟨TwoTerm.series Gk Gk, iterG G₀ (k + 1), hser_loop,
-            TwoTerm.series_noDirectEdge Gk Gk, hser.1, Or.inr (by rw [hser.2]; exact hs_lt),
-            hGk1_loop, hzs1, hy1⟩
-        · -- So -2 < s2 q uk < 0, hence -1 < p2 (s2 q uk) < 0
-          have hs_gt : -2 < s2 q uk := lt_of_le_of_ne (not_lt.mp hs_lt) hs2_ne_neg2.symm
-          have hs_neg : s2 q uk < 0 := by
-            unfold s2
-            have huk_neg : uk < 0 := by linarith
-            exact div_neg_of_pos_of_neg (sq_pos_of_ne_zero (ne_of_lt huk_neg)) (by linarith)
-          have hp2_neg : p2 (s2 q uk) < 0 := by unfold p2; nlinarith
-          by_cases hgt_half : -q / 2 < p2 (s2 q uk)
-          · -- Escaped into (-q/2, 0)!
-            -- F_par = series (iterG G₀ (k+1)) (iterG G₀ (k+1)) (vEff = s2 q (p2 (s2 q uk)) > 0)
-            -- F_ser = iterG G₀ (k+1) (yEff = 1 + q / vEff < -1)
-            left
-            have hden1 : 2 * (iterG G₀ (k + 1)).vEff q v + q ≠ 0 := by rw [hGk1_vEff]; linarith
-            have hser1 := ser2_vEff (iterG G₀ (k + 1)) (ne_of_gt hq0) hGk1_zd hden1
-            have hv_pos : 0 < (TwoTerm.series (iterG G₀ (k + 1)) (iterG G₀ (k + 1))).vEff q v := by
-              rw [hser1.2, hGk1_vEff]
-              exact div_pos (sq_pos_of_ne_zero (ne_of_lt hp2_neg)) (by linarith)
-            have hzs1 : (iterG G₀ (k + 1)).zSame q v ≠ 0 := by
-              intro h0
-              have : (iterG G₀ (k + 1)).vEff q v = 0 := by unfold TwoTerm.vEff; rw [h0, zero_div]
-              linarith
-            have hy1 : 1 < |(iterG G₀ (k + 1)).yEff q v| := by
-              have hy_eq : (iterG G₀ (k + 1)).yEff q v = 1 + q / (iterG G₀ (k + 1)).vEff q v := by
-                unfold TwoTerm.yEff TwoTerm.vEff; field_simp [hzs1, hGk1_zd]
-              rw [hy_eq, hGk1_vEff]
-              have hlt_neg1 : 1 + q / p2 (s2 q uk) < -1 := by
-                have hdiv : q / p2 (s2 q uk) < -2 := by
-                  rw [div_lt_iff_of_neg hp2_neg]; linarith
-                linarith
-              rw [abs_of_neg (by linarith)]; linarith
-            exact ⟨TwoTerm.series (iterG G₀ (k + 1)) (iterG G₀ (k + 1)), iterG G₀ (k + 1),
-              TwoTerm.series_loopless hGk1_loop hGk1_loop,
-              TwoTerm.series_noDirectEdge _ _, hser1.1, Or.inl hv_pos,
-              hGk1_loop, hzs1, hy1⟩
-          · -- Still in [u₀, -q/2): check progress bound!
-            right
-            have hp2_ne_half : p2 (s2 q uk) ≠ -q / 2 := by
-              intro hEq; apply hnext_not_bad
-              cases hn : N - (k + 1) with
-              | zero => exact Or.inl hEq
-              | succ m => exact Or.inl (Or.inl (Or.inl (Or.inl hEq)))
-            have hp2_lt_half : p2 (s2 q uk) < -q / 2 := lt_of_le_of_ne (not_lt.mp hgt_half) hp2_ne_half
-            have huk_mem : uk ∈ Set.Icc (G₀.vEff q v) (-q / 2) := by
-              refine ⟨?_, le_of_lt hlt_k⟩
-              have hnonneg : 0 ≤ (k : ℝ) * (q * c / 8) := by positivity
-              linarith
-            have hcub := hcubic uk huk_mem
-            have hprog : q * c / 8 ≤ p2 (s2 q uk) - uk := by
-              rw [p2_s2_sub q uk hden]
-              have hden_pos : 0 < (2 * uk + q) ^ 2 := sq_pos_of_ne_zero hden
-              have hden_le : (2 * uk + q) ^ 2 ≤ 4 := by
-                have huk_gt : -1 < uk := by
-                  have hnonneg : 0 ≤ (k : ℝ) * (q * c / 8) := by positivity
-                  linarith
-                nlinarith
-              have hnum_ge : q * c / 2 ≤ uk * (uk ^ 3 - 2 * q * uk - q ^ 2) := by nlinarith
-              rw [le_div_iff₀ hden_pos]
-              have hqc : 0 < q * c := mul_pos hq0 hc
-              nlinarith
-            refine ⟨hGk1_zd, ?_, by rw [hGk1_vEff]; exact hp2_lt_half, by rw [hGk1_vEff]; exact hnext_not_bad⟩
-            rw [hGk1_vEff]; push_cast; linarith
-  rcases hstep N (le_refl N) with hex | ⟨_, hge, hlt, _⟩
-  · exact hex
-  · exfalso
-    have hprod : 1 < (N : ℝ) * (q * c / 8) := by
-      have hqc : 0 < q * c := mul_pos hq0 hc
-      have := (div_lt_iff₀ hqc).mp hN
-      linarith
+          have hBA_neg : (F.serPow 2).B q v / (F.serPow 2).A q v < 0 := by nlinarith
+          have hBA_lo : -(1 / 2 : ℝ) < (F.serPow 2).B q v / (F.serPow 2).A q v := by nlinarith
+          have hJBne : (F.serPow 2).B q v ≠ 0 := by intro h0; rw [h0, zero_div] at hBA_neg; linarith
+          have hprod : ((F.serPow 2).A q v / (F.serPow 2).B q v) *
+              ((F.serPow 2).B q v / (F.serPow 2).A q v) = 1 := by field_simp [hJAne, hJBne]
+          have hJ_lo : -q < (F.serPow 2).A q v / (F.serPow 2).B q v := by
+            have h1 : ((F.serPow 2).A q v / (F.serPow 2).B q v) *
+                (q * ((F.serPow 2).B q v / (F.serPow 2).A q v)) = q := by
+              linear_combination q * hprod
+            nlinarith
+          have hJ_hi : (F.serPow 2).A q v / (F.serPow 2).B q v < -2 := by nlinarith
+          obtain ⟨s, hGG, hGBne, hG1, hG2⟩ := lem_GJ7_ttg hJL hq2 hJBne hJ_lo hJ_hi
+          exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε _ hGG hGBne
+            (Or.inl ⟨hv2, hG1, hG2⟩)
+        · have hvF_lo2 : -2 < vF := lt_of_le_of_ne (not_lt.mp h2) (Ne.symm h4)
+          have hvF_hi1 : vF < -1 := lt_of_le_of_ne (not_lt.mp h1) h3
+          have hGG : (F.par F).Good := TTG.par_good hFG hFG
+          have hGB : (F.par F).B q v = F.B q v ^ 2 := by rw [(F.par_A_B F q v).2]; ring
+          have hGBne : (F.par F).B q v ≠ 0 := by rw [hGB]; exact pow_ne_zero 2 hFBne
+          have hGv : (F.par F).A q v / (F.par F).B q v = vF * (vF + 2) := by
+            rw [(F.par_A_B F q v).1, hGB]; simp only [vF]; field_simp [hFBne]; ring
+          have hG1 : -1 < (F.par F).A q v / (F.par F).B q v := by rw [hGv]; nlinarith
+          have hG2 : (F.par F).A q v / (F.par F).B q v < 0 := by rw [hGv]; nlinarith
+          exact hasZero_of_good (by linarith) (by linarith) (by linarith) hε (F.par F) hGG hGBne
+            (Or.inl ⟨hv2, hG1, hG2⟩)
+
+lemma regionIV_zero {q v ε : ℝ} (hq2 : 2 < q) (hq4 : q < 4) (hq3 : q ≠ 3)
+    (hvq : v < -q) (hε : 0 < ε) : HasZero q v ε := by
+  let Γ := petersenMinusEdge
+  have hΓG : Γ.Good := petersenMinusEdge_good
+  obtain ⟨hBne, hgt, hlt⟩ := petersenMinusEdge_effWeight hq2 hq4 hq3
+  have hcontA : ContinuousAt (fun u => Γ.A q u) (-q) := (Γ.A_B_continuous_v q).1.continuousAt
+  have hcontB : ContinuousAt (fun u => Γ.B q u) (-q) := (Γ.A_B_continuous_v q).2.continuousAt
+  have hopenB : ∀ᶠ u in nhds (-q), Γ.B q u ≠ 0 := hcontB.eventually_ne hBne
+  have hopenR : ∀ᶠ u in nhds (-q), Γ.A q u / Γ.B q u ∈ Set.Ioo (-q) 0 :=
+    (hcontA.div hcontB hBne).eventually (Ioo_mem_nhds hgt hlt)
+  set r := 1 + q / v
+  have hr0 : 0 < r := by
+    have : -1 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
+    simp only [r]; linarith
+  have hr1 : r < 1 := by
+    have : q / v < 0 := div_neg_of_pos_of_neg (by linarith) (by linarith)
+    simp only [r]; linarith
+  have hpow0 : Filter.Tendsto (fun k : ℕ => r ^ (k + 1)) Filter.atTop (nhds 0) :=
+    (tendsto_pow_atTop_nhds_zero_of_lt_one hr0.le hr1).comp (Filter.tendsto_add_atTop_nat 1)
+  have hv_tend : Filter.Tendsto (fun k : ℕ => q / (r ^ (k + 1) - 1)) Filter.atTop (nhds (-q)) := by
+    have hden : Filter.Tendsto (fun k : ℕ => r ^ (k + 1) - 1) Filter.atTop (nhds (-1 : ℝ)) := by
+      simpa using hpow0.sub tendsto_const_nhds
+    have h := (tendsto_const_nhds (x := q)).div hden (by norm_num : (-1 : ℝ) ≠ 0)
+    have hq_div : q / (-1 : ℝ) = -q := by ring
+    rwa [hq_div] at h
+  obtain ⟨k, hkB, hkR⟩ := (hv_tend.eventually (hopenB.and hopenR)).exists
+  let H := TTG.edge.serPow k
+  have hHL : H.Loopless := TTG.serPow_loopless TTG.edge_loopless k
+  have hHr := (TTG.edge.serPow_ratio k q v (by rw [(TTG.edge_A_B q v).1]; linarith)).2
+  rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, div_one] at hHr
+  have hrk_lt1 : r ^ (k + 1) < 1 := pow_lt_one₀ hr0.le hr1 (Nat.succ_ne_zero k)
+  have hHBne : H.B q v ≠ 0 := by
+    intro h0; rw [h0, zero_div, mul_zero, add_zero] at hHr
     linarith
+  have hHv_eq : H.A q v / H.B q v = q / (r ^ (k + 1) - 1) := by
+    have h1 : q * (H.B q v / H.A q v) = r ^ (k + 1) - 1 := by linarith
+    have h2 : H.B q v / H.A q v = (r ^ (k + 1) - 1) / q := by
+      rw [eq_div_iff (by linarith : q ≠ 0)]; linarith
+    rw [← inv_div, h2, inv_div]
+  let F := Γ.subst H
+  have hFG : F.Good := TTG.subst_good hΓG.1 hHL (Or.inl hΓG)
+  have hFAB := TTG.subst_A_B Γ H q v hHBne
+  rw [hHv_eq] at hFAB
+  have hFBne : F.B q v ≠ 0 := by
+    rw [hFAB.2]; exact mul_ne_zero (pow_ne_zero _ hHBne) hkB
+  have hFv_eq : F.A q v / F.B q v = Γ.A q (q / (r ^ (k + 1) - 1)) / Γ.B q (q / (r ^ (k + 1) - 1)) := by
+    rw [hFAB.1, hFAB.2, mul_div_mul_left _ _ (pow_ne_zero _ hHBne)]
+  exact lem_JGFlow_of_good hq2 hq4 (by linarith) hε F hFG hFBne
+    (by rw [hFv_eq]; exact hkR.1) (by rw [hFv_eq]; exact hkR.2)
 
-/-! ### 4C: The 15 Open Regions -/
 
-lemma exists_pow_gt_real {r : ℝ} (hr : 1 < r) (M : ℝ) : ∃ n : ℕ, M < r ^ n :=
-  ((tendsto_pow_atTop_atTop_of_one_lt hr).eventually (Filter.eventually_gt_atTop M)).exists
+/-! ### Section 5: Series-Parallel Regions (I, II, III, V, VI, VIII, IX), Diamond Escape, and Assembly -/
 
--- Region I: q < 0, v < -2
-lemma region_I {q v ε : ℝ} (hε : 0 < ε) (hq : q < 0) (hv : v < -2) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hr : 1 < 1 + q / v := by
+lemma HasZero.of_shift {q v q1 v1 ε : ℝ} (hq : |q1 - q| < ε / 2) (hv : |v1 - v| < ε / 2)
+    (h : HasZero q1 v1 (ε / 2)) : HasZero q v ε := by
+  rcases h with ⟨n, m, a, b, q', v', hq', hv', hq'0, hv'0, hZ⟩
+  refine ⟨n, m, a, b, q', v', ?_, ?_, hq'0, hv'0, hZ⟩
+  · calc |q' - q| = |(q' - q1) + (q1 - q)| := by ring_nf
+      _ ≤ |q' - q1| + |q1 - q| := abs_add_le _ _
+      _ < ε / 2 + ε / 2 := add_lt_add hq' hq
+      _ = ε := add_halves ε
+  · calc |v' - v| = |(v' - v1) + (v1 - v)| := by ring_nf
+      _ ≤ |v' - v1| + |v1 - v| := abs_add_le _ _
+      _ < ε / 2 + ε / 2 := add_lt_add hv' hv
+      _ = ε := add_halves ε
+
+lemma HasSPZero.of_shift {q v q1 v1 ε : ℝ} (hq : |q1 - q| < ε / 2) (hv : |v1 - v| < ε / 2)
+    (h : HasSPZero q1 v1 (ε / 2)) : HasSPZero q v ε := by
+  rcases h with ⟨G, q', v', hq', hv', hq'0, hv'0, hZ⟩
+  refine ⟨G, q', v', ?_, ?_, hq'0, hv'0, hZ⟩
+  · calc |q' - q| = |(q' - q1) + (q1 - q)| := by ring_nf
+      _ ≤ |q' - q1| + |q1 - q| := abs_add_le _ _
+      _ < ε / 2 + ε / 2 := add_lt_add hq' hq
+      _ = ε := add_halves ε
+  · calc |v' - v| = |(v' - v1) + (v1 - v)| := by ring_nf
+      _ ≤ |v' - v1| + |v1 - v| := abs_add_le _ _
+      _ < ε / 2 + ε / 2 := add_lt_add hv' hv
+      _ = ε := add_halves ε
+
+lemma SPGraph.A_B_pos_at_one (G : SPGraph) {q : ℝ} (hq : 0 < q) :
+    0 < G.toTTG.A q 1 ∧ 0 < G.toTTG.B q 1 := by
+  induction G with
+  | edge =>
+    simp only [SPGraph.toTTG]
+    rw [(TTG.edge_A_B q 1).1, (TTG.edge_A_B q 1).2]
+    exact ⟨one_pos, one_pos⟩
+  | par G1 G2 ih1 ih2 =>
+    simp only [SPGraph.toTTG]
+    rw [(G1.toTTG.par_A_B G2.toTTG q 1).1, (G1.toTTG.par_A_B G2.toTTG q 1).2]
+    exact ⟨by nlinarith [ih1.1, ih1.2, ih2.1, ih2.2], mul_pos ih1.2 ih2.2⟩
+  | ser G1 G2 ih1 ih2 =>
+    simp only [SPGraph.toTTG]
+    rw [(G1.toTTG.ser_A_B G2.toTTG q 1).1, (G1.toTTG.ser_A_B G2.toTTG q 1).2]
+    exact ⟨mul_pos ih1.1 ih2.1, by nlinarith [ih1.1, ih1.2, ih2.1, ih2.2, mul_pos ih1.2 ih2.2]⟩
+
+lemma TTG.A_B_poly_v (F : TTG) (q : ℝ) :
+    (∃ P : Polynomial ℝ, ∀ v, P.eval v = F.A q v) ∧
+    (∃ Q : Polynomial ℝ, ∀ v, Q.eval v = F.B q v) := by
+  classical
+  constructor
+  · refine ⟨∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => F.conn S),
+      Polynomial.C (q ^ (gComp F.a F.b S - 1)) * Polynomial.X ^ S.card, fun v => ?_⟩
+    simp [TTG.A, Polynomial.eval_finsetSum]
+  · refine ⟨∑ S ∈ (Finset.univ : Finset F.E).powerset.filter (fun S => ¬ F.conn S),
+      Polynomial.C (q ^ (gComp F.a F.b S - 2)) * Polynomial.X ^ S.card, fun v => ?_⟩
+    simp [TTG.B, Polynomial.eval_finsetSum]
+
+lemma regionI_spZero {q v ε : ℝ} (hq : q < 0) (hv : v < -2) (hε : 0 < ε) : HasSPZero q v ε := by
+  set r := 1 + q / v
+  have hr1 : 1 < r := by
     have : 0 < q / v := div_pos_of_neg_of_neg hq (by linarith)
-    linarith
-  obtain ⟨s, hs⟩ := exists_pow_gt_real hr (1 - q)
-  let s' := s + 1
-  have hpow : 1 - q < (1 + q / v) ^ (s' + 1) := by
-    have hge : (1 + q / v) ^ s ≤ (1 + q / v) ^ (s' + 1) :=
-      pow_le_pow_right₀ (le_of_lt hr) (by omega)
-    linarith
-  have hden : (1 + q / v) ^ (s' + 1) ≠ 1 := by linarith
-  have hser := serSingle_zDiff_and_vEff s' (ne_of_lt hq) (by linarith) hden
-  have hvF_neg : (TwoTerm.serPow TwoTerm.singleEdge s').vEff q v < 0 := by
-    rw [hser.2]; exact div_neg_of_neg_of_pos hq (by linarith)
-  have hvF_gt : -1 < (TwoTerm.serPow TwoTerm.singleEdge s').vEff q v := by
-    rw [hser.2, lt_div_iff₀ (by linarith : 0 < (1 + q / v) ^ (s' + 1) - 1)]; linarith
-  refine TwoTerm.parallel_engine hε (ne_of_lt hq) (by linarith) (by linarith)
-    (TwoTerm.serPow TwoTerm.singleEdge s') (TwoTerm.serPow_loopless TwoTerm.singleEdge_loopless s')
-    (TwoTerm.serPow_noDirectEdge TwoTerm.singleEdge s) hser.1 ?_ (Or.inl (by linarith))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_pos (by linarith)]; linarith,
-    by rw [abs_of_pos (by linarith)]; linarith⟩
-
--- Region I*: q < 0, 0 < v < -q / 2
-lemma region_I_star {q v ε : ℝ} (hε : 0 < ε) (hq : q < 0) (hv0 : 0 < v) (hv1 : v < -q / 2) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have h1v : 1 < 1 + v := by linarith
-  obtain ⟨k, hk⟩ := exists_pow_gt_real h1v (1 - q)
-  have hvD_gt : -q < (1 + v) ^ (k + 1) - 1 := by
-    have hge : (1 + v) ^ k ≤ (1 + v) ^ (k + 1) := pow_le_pow_right₀ (le_of_lt h1v) (by omega)
-    linarith
-  let F := TwoTerm.parPow TwoTerm.singleEdge k
-  have hzd : F.zDiff q v = 1 := parSingle_zDiff k q v
-  have hzs : F.zSame q v = (1 + v) ^ (k + 1) - 1 := by
-    have h := parSingle_vEff k q v
-    unfold TwoTerm.vEff at h; rw [hzd, div_one] at h; linarith
-  have hzs_pos : 0 < F.zSame q v := by rw [hzs]; linarith
-  have hyF : F.yEff q v = 1 + q / F.zSame q v := by
-    unfold TwoTerm.yEff; rw [hzd, mul_one]; field_simp [ne_of_gt hzs_pos]
-  have hyF_pos : 0 < F.yEff q v := by
-    rw [hyF]
-    have : -1 < q / F.zSame q v := by rw [lt_div_iff₀ hzs_pos]; rw [hzs]; linarith
-    linarith
-  have hyF_lt : F.yEff q v < 1 := by
-    rw [hyF]; linarith [div_neg_of_neg_of_pos hq hzs_pos]
-  have hye_lt : 1 + q / v < -1 := by
-    have : q / v < -2 := by rw [div_lt_iff₀ hv0]; linarith
-    linarith
-  refine TwoTerm.series_engine hε (ne_of_lt hq) (by linarith) (ne_of_gt hv0) F
-    (TwoTerm.parPow_loopless TwoTerm.singleEdge_loopless k) (ne_of_gt hzs_pos) ?_
-    (Or.inl (by linarith))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_pos hyF_pos]; exact hyF_pos,
-    by rw [abs_of_pos hyF_pos]; exact hyF_lt⟩
-
--- Regions II & III: 0 < q < 2, q ≠ 1, v < -2
-lemma region_II_III {q v ε : ℝ} (hε : 0 < ε) (hq0 : 0 < q) (hq2 : q < 2) (hq1 : q ≠ 1)
-    (hv : v < -2) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hr_pos : 0 < 1 + q / v := by
-    have : -1 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hr_lt : 1 + q / v < 1 := by
-    linarith [div_neg_of_pos_of_neg hq0 (by linarith : v < 0)]
-  -- Since (1 + q/v)^s → 0+, v_{P_s} = q / ((1+q/v)^s - 1) → -q ∈ (-2, 0) \ {-1}
-  have hgap : 0 < min (2 - q) |q - 1| / 2 := by
-    have h1 : 0 < 2 - q := by linarith
-    have h2 : 0 < |q - 1| := abs_pos.mpr (sub_ne_zero.mpr hq1)
-    positivity
-  have hlim : Filter.Tendsto (fun s : ℕ => q / ((1 + q / v) ^ (s + 2) - 1)) Filter.atTop (nhds (-q)) := by
-    have hpow : Filter.Tendsto (fun s : ℕ => (1 + q / v) ^ (s + 2)) Filter.atTop (nhds 0) :=
-      (tendsto_pow_atTop_nhds_zero_of_lt_one (le_of_lt hr_pos) hr_lt).comp (Filter.tendsto_add_atTop_nat 2)
-    have hden : Filter.Tendsto (fun s : ℕ => (1 + q / v) ^ (s + 2) - 1) Filter.atTop (nhds (-1)) := by
-      simpa using hpow.sub tendsto_const_nhds
-    have hdiv := (tendsto_const_nhds (x := q)).div hden (by norm_num : (-1 : ℝ) ≠ 0)
-    rw [div_neg, div_one] at hdiv
-    exact hdiv
-  rw [Metric.tendsto_atTop] at hlim
-  obtain ⟨s, hs⟩ := hlim (min (2 - q) |q - 1| / 2) hgap
-  have hdist := hs s (le_refl s)
-  rw [Real.dist_eq] at hdist
-  have hpow_lt1 : (1 + q / v) ^ (s + 2) < 1 := pow_lt_one₀ (le_of_lt hr_pos) hr_lt (by omega)
-  have hser := serSingle_zDiff_and_vEff (s + 1) (ne_of_gt hq0) (by linarith) (ne_of_lt hpow_lt1)
-  have hvF : (TwoTerm.serPow TwoTerm.singleEdge (s + 1)).vEff q v = q / ((1 + q / v) ^ (s + 2) - 1) := hser.2
-  have hvF_neg : (TwoTerm.serPow TwoTerm.singleEdge (s + 1)).vEff q v < 0 := by
-    rw [hvF]; exact div_neg_of_pos_of_neg hq0 (by linarith)
-  have hvF_gt : -2 < (TwoTerm.serPow TwoTerm.singleEdge (s + 1)).vEff q v := by
-    rw [hvF]
-    have hm : min (2 - q) |q - 1| / 2 ≤ (2 - q) / 2 := by
-      have := min_le_left (2 - q) |q - 1|; linarith
-    have hab := (abs_lt.mp hdist).1
-    linarith
-  have hvF_ne : (TwoTerm.serPow TwoTerm.singleEdge (s + 1)).vEff q v ≠ -1 := by
-    rw [hvF]
-    intro heq
-    rw [heq] at hdist
-    have hm : min (2 - q) |q - 1| / 2 ≤ |q - 1| / 2 := by
-      have := min_le_right (2 - q) |q - 1|; linarith
-    have h1 : |-1 - (-q)| = |q - 1| := by rw [show (-1 : ℝ) - -q = q - 1 by ring]
-    rw [h1] at hdist
-    have hpos : 0 < |q - 1| := abs_pos.mpr (sub_ne_zero.mpr hq1)
-    linarith
-  refine TwoTerm.parallel_engine hε (ne_of_gt hq0) hq1 (by linarith)
-    (TwoTerm.serPow TwoTerm.singleEdge (s + 1))
-    (TwoTerm.serPow_loopless TwoTerm.singleEdge_loopless (s + 1))
-    (TwoTerm.serPow_noDirectEdge TwoTerm.singleEdge s) hser.1 ?_ (Or.inr (Or.inl (by linarith)))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    abs_pos.mpr (by intro h; exact hvF_ne (by linarith)),
-    abs_lt.mpr ⟨by linarith, by linarith⟩⟩
-
--- Regions II* & III*: 0 < q < 2, q ≠ 1, -q / 2 < v < 0
-lemma region_II_III_star {q v ε : ℝ} (hε : 0 < ε) (hq0 : 0 < q) (hq2 : q < 2) (hq1 : q ≠ 1)
-    (hv1 : -q / 2 < v) (hv0 : v < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have h1v_pos : 0 < 1 + v := by linarith
-  have h1v_lt : 1 + v < 1 := by linarith
-  have hgap : 0 < min (2 - q) |q - 1| / 2 := by
-    have h1 : 0 < 2 - q := by linarith
-    have h2 : 0 < |q - 1| := abs_pos.mpr (sub_ne_zero.mpr hq1)
-    positivity
-  have hlim : Filter.Tendsto (fun k : ℕ => 1 + q / ((1 + v) ^ (k + 1) - 1)) Filter.atTop (nhds (1 - q)) := by
-    have hpow : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1)) Filter.atTop (nhds 0) :=
-      (tendsto_pow_atTop_nhds_zero_of_lt_one (le_of_lt h1v_pos) h1v_lt).comp (Filter.tendsto_add_atTop_nat 1)
-    have hden : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1) - 1) Filter.atTop (nhds (-1)) := by
-      simpa using hpow.sub tendsto_const_nhds
-    have hdiv : Filter.Tendsto (fun k : ℕ => q / ((1 + v) ^ (k + 1) - 1)) Filter.atTop (nhds (-q)) := by
-      have h := (tendsto_const_nhds (x := q)).div hden (by norm_num : (-1 : ℝ) ≠ 0)
-      rw [div_neg, div_one] at h
-      exact h
-    have := (tendsto_const_nhds (x := (1 : ℝ))).add hdiv
-    simpa [sub_eq_add_neg] using this
-  rw [Metric.tendsto_atTop] at hlim
-  obtain ⟨k, hk⟩ := hlim (min (2 - q) |q - 1| / 2) hgap
-  have hdist := hk k (le_refl k)
-  rw [Real.dist_eq] at hdist
-  let F := TwoTerm.parPow TwoTerm.singleEdge k
-  have hzd : F.zDiff q v = 1 := parSingle_zDiff k q v
-  have hpow_lt1 : (1 + v) ^ (k + 1) < 1 := pow_lt_one₀ (le_of_lt h1v_pos) h1v_lt (by omega)
-  have hzs : F.zSame q v = (1 + v) ^ (k + 1) - 1 := by
-    have h := parSingle_vEff k q v; unfold TwoTerm.vEff at h; rw [hzd, div_one] at h; linarith
-  have hzs_neg : F.zSame q v < 0 := by rw [hzs]; linarith
-  have hyF : F.yEff q v = 1 + q / ((1 + v) ^ (k + 1) - 1) := by
-    unfold TwoTerm.yEff; rw [hzd, mul_one, hzs]; field_simp [ne_of_lt (by linarith : (1 + v) ^ (k + 1) - 1 < 0)]
-  have hye_lt : 1 + q / v < -1 := by
-    have : q / v < -2 := by rw [div_lt_iff_of_neg hv0]; linarith
-    linarith
-  have hyF_lt1 : F.yEff q v < 1 := by
-    rw [hyF]; linarith [div_neg_of_pos_of_neg hq0 (by linarith : (1 + v) ^ (k + 1) - 1 < 0)]
-  have hyF_gt : -1 < F.yEff q v := by
-    rw [hyF]
-    have hm : min (2 - q) |q - 1| / 2 ≤ (2 - q) / 2 := by
-      have := min_le_left (2 - q) |q - 1|; linarith
-    have hab := (abs_lt.mp hdist).1
-    linarith
-  have hyF_ne : F.yEff q v ≠ 0 := by
-    rw [hyF]
-    intro heq
-    rw [heq] at hdist
-    have hm : min (2 - q) |q - 1| / 2 ≤ |q - 1| / 2 := by
-      have := min_le_right (2 - q) |q - 1|; linarith
-    have h1 : |(0 : ℝ) - (1 - q)| = |q - 1| := by rw [show (0 : ℝ) - (1 - q) = q - 1 by ring]
-    rw [h1] at hdist
-    have hpos : 0 < |q - 1| := abs_pos.mpr (sub_ne_zero.mpr hq1)
-    linarith
-  refine TwoTerm.series_engine hε (ne_of_gt hq0) hq1 (ne_of_lt hv0) F
-    (TwoTerm.parPow_loopless TwoTerm.singleEdge_loopless k) (ne_of_lt hzs_neg) ?_
-    (Or.inr (Or.inl (by linarith)))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    abs_pos.mpr hyF_ne, abs_lt.mpr ⟨hyF_gt, hyF_lt1⟩⟩
-
--- Region IV: 2 < q < 4, q ≠ 3, q^4 - 9q^3 + 32q^2 - 53q + 29 ≠ 0, v < -q
-lemma region_IV {q v ε : ℝ} (hε : 0 < ε) (hq2 : 2 < q) (hq4 : q < 4) (hq3 : q ≠ 3)
-    (hq_poly : q ^ 4 - 9 * q ^ 3 + 32 * q ^ 2 - 53 * q + 29 ≠ 0) (hv : v < -q) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hq0 : 0 < q := by linarith
-  have hpb := petersenMinusE_vEff_bounds hq2 hq4 hq3
-  have hvP_ne : petersenMinusE.vEff q (-q) ≠ -1 := hpb.2.2.2 hq_poly
-  have hcont_vP : ContinuousAt (fun u => petersenMinusE.vEff q u) (-q) :=
-    (petersenMinusE.continuous_zSame_v q).continuousAt.div
-      (petersenMinusE.continuous_zDiff_v q).continuousAt hpb.1
-  have hr_pos : 0 < 1 + q / v := by
-    have : -1 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hr_lt : 1 + q / v < 1 := by
-    linarith [div_neg_of_pos_of_neg hq0 (by linarith : v < 0)]
-  have hlim_u : Filter.Tendsto (fun s : ℕ => q / ((1 + q / v) ^ (s + 2) - 1)) Filter.atTop (nhds (-q)) := by
-    have hpow : Filter.Tendsto (fun s : ℕ => (1 + q / v) ^ (s + 2)) Filter.atTop (nhds 0) :=
-      (tendsto_pow_atTop_nhds_zero_of_lt_one (le_of_lt hr_pos) hr_lt).comp (Filter.tendsto_add_atTop_nat 2)
-    have hden : Filter.Tendsto (fun s : ℕ => (1 + q / v) ^ (s + 2) - 1) Filter.atTop (nhds (-1)) := by
-      simpa using hpow.sub tendsto_const_nhds
-    have hdiv := (tendsto_const_nhds (x := q)).div hden (by norm_num : (-1 : ℝ) ≠ 0)
-    rw [div_neg, div_one] at hdiv
-    exact hdiv
-  have hev_zd : ∀ᶠ s in Filter.atTop,
-      petersenMinusE.zDiff q (q / ((1 + q / v) ^ (s + 2) - 1)) ≠ 0 :=
-    hlim_u.eventually ((petersenMinusE.continuous_zDiff_v q).continuousAt.eventually_ne hpb.1)
-  have hev_vP : ∀ᶠ s in Filter.atTop,
-      -2 < petersenMinusE.vEff q (q / ((1 + q / v) ^ (s + 2) - 1)) ∧
-      petersenMinusE.vEff q (q / ((1 + q / v) ^ (s + 2) - 1)) < 0 ∧
-      petersenMinusE.vEff q (q / ((1 + q / v) ^ (s + 2) - 1)) ≠ -1 := by
-    have h1 := (hcont_vP.tendsto.comp hlim_u).eventually (isOpen_Ioo.mem_nhds ⟨hpb.2.1, hpb.2.2.1⟩)
-    have h2 := (hcont_vP.tendsto.comp hlim_u).eventually (isOpen_ne.mem_nhds hvP_ne)
-    filter_upwards [h1, h2] with s p1 p2
-    exact ⟨p1.1, p1.2, p2⟩
-  obtain ⟨s, hzd_P, hv1, hv2, hv3⟩ := (hev_zd.and hev_vP).exists
-  have hpow_lt1 : (1 + q / v) ^ (s + 2) < 1 := pow_lt_one₀ (le_of_lt hr_pos) hr_lt (by omega)
-  have hser := serSingle_zDiff_and_vEff (s + 1) (ne_of_gt hq0) (by linarith) (ne_of_lt hpow_lt1)
-  let H := TwoTerm.serPow TwoTerm.singleEdge (s + 1)
-  let F := TwoTerm.replaceEdges petersenMinusE H
-  have hF_zd : F.zDiff q v ≠ 0 := by
-    rw [TwoTerm.replaceEdges_zDiff petersenMinusE_loopless q v hser.1]
-    exact mul_ne_zero (pow_ne_zero _ hser.1) (by rw [hser.2]; exact hzd_P)
-  have hF_vEff : F.vEff q v = petersenMinusE.vEff q (q / ((1 + q / v) ^ (s + 2) - 1)) := by
-    unfold TwoTerm.vEff
-    rw [TwoTerm.replaceEdges_zSame petersenMinusE_loopless q v hser.1,
-      TwoTerm.replaceEdges_zDiff petersenMinusE_loopless q v hser.1, hser.2]
-    have hpow : (H.zDiff q v) ^ Fintype.card (Fin petersenOpenEdges.length) ≠ 0 := pow_ne_zero _ hser.1
-    dsimp only [H] at hpow
-    rw [mul_div_mul_left _ _ hpow]
-  refine TwoTerm.parallel_engine hε (ne_of_gt hq0) (by linarith) (by linarith) F
-    (TwoTerm.replaceEdges_loopless petersenMinusE_loopless
-      (TwoTerm.serPow_loopless TwoTerm.singleEdge_loopless (s + 1)))
-    (TwoTerm.replaceEdges_noDirectEdge petersenMinusE_noDirectEdge) hF_zd ?_
-    (Or.inr (Or.inl (by linarith)))
-  left
-  rw [hF_vEff]
-  exact ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    abs_pos.mpr (by intro h; exact hv3 (by linarith)),
-    abs_lt.mpr ⟨by linarith, by linarith⟩⟩
-
--- Region V: q > 2, -q < v < -2
-lemma region_V {q v ε : ℝ} (hε : 0 < ε) (hq : 2 < q) (hv1 : -q < v) (hv2 : v < -2) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  let D2 := TwoTerm.parPow TwoTerm.singleEdge 1
-  have hzd2 : D2.zDiff q v = 1 := parSingle_zDiff 1 q v
-  have hzs2 : D2.zSame q v = v * (v + 2) := by
-    have h := parSingle_vEff 1 q v; unfold TwoTerm.vEff at h; dsimp only [D2] at hzd2 ⊢
-    rw [hzd2, div_one] at h; ring_nf at h ⊢; linarith
-  have hzs2_pos : 0 < D2.zSame q v := by rw [hzs2]; nlinarith
-  have hy2 : 1 < D2.yEff q v := by
-    unfold TwoTerm.yEff; rw [hzd2, mul_one, lt_div_iff₀ hzs2_pos]; linarith
-  have hye_neg : 1 + q / v < 0 := by
-    have : q / v < -1 := by rw [div_lt_iff_of_neg (by linarith)]; linarith
-    linarith
-  obtain ⟨r, hr⟩ := exists_pow_gt_real hy2 ((1 - q) / (1 + q / v))
-  let F := TwoTerm.series TwoTerm.singleEdge (TwoTerm.serPow D2 r)
-  have hzsF : F.zSame q v = v * (D2.zSame q v) ^ (r + 1) := by
-    rw [TwoTerm.series_zSame, TwoTerm.singleEdge_zSame, TwoTerm.serPow_zSame]
-  have hzsF_ne : F.zSame q v ≠ 0 := by
-    rw [hzsF]; exact mul_ne_zero (by linarith) (pow_ne_zero _ (ne_of_gt hzs2_pos))
-  have hyF : F.yEff q v = (1 + q / v) * (D2.yEff q v) ^ (r + 1) := by
-    unfold TwoTerm.yEff
-    rw [TwoTerm.series_zSame_add_q_zDiff, TwoTerm.serPow_zSame_add_q_zDiff,
-      TwoTerm.series_zSame, TwoTerm.serPow_zSame, TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff,
-      mul_one]
-    have h1 : v + q = v * (1 + q / v) := by field_simp [show v ≠ 0 by linarith]
-    have h2 : D2.zSame q v + q * D2.zDiff q v = D2.zSame q v * D2.yEff q v := by
-      unfold TwoTerm.yEff; field_simp [ne_of_gt hzs2_pos]
-    rw [h1, h2, mul_pow]
-    have hpow : (D2.zSame q v) ^ (r + 1) ≠ 0 := pow_ne_zero _ (ne_of_gt hzs2_pos)
-    field_simp [show v ≠ 0 by linarith, hpow]
-  have hyF_lt : F.yEff q v < 1 - q := by
-    rw [hyF]
-    have hge : (D2.yEff q v) ^ r ≤ (D2.yEff q v) ^ (r + 1) :=
-      pow_le_pow_right₀ (le_of_lt hy2) (by omega)
-    have hgt : (1 - q) / (1 + q / v) < (D2.yEff q v) ^ (r + 1) := by linarith
-    have := (div_lt_iff_of_neg hye_neg).mp hgt
-    linarith
-  have hzdF_eq : F.zDiff q v = F.zSame q v * (F.yEff q v - 1) / q := by
-    unfold TwoTerm.yEff; field_simp [show q ≠ 0 by linarith, hzsF_ne]; ring
-  have hzdF : F.zDiff q v ≠ 0 := by
-    rw [hzdF_eq]
-    exact div_ne_zero (mul_ne_zero hzsF_ne (by linarith)) (by linarith)
-  have hvF_eq : F.vEff q v = q / (F.yEff q v - 1) := by
-    unfold TwoTerm.vEff; rw [hzdF_eq]; field_simp [show q ≠ 0 by linarith, hzsF_ne, show F.yEff q v - 1 ≠ 0 by linarith]
-  have hvF_neg : F.vEff q v < 0 := by
-    rw [hvF_eq]; exact div_neg_of_pos_of_neg (by linarith) (by linarith)
-  have hvF_gt : -1 < F.vEff q v := by
-    rw [hvF_eq, lt_div_iff_of_neg (by linarith : F.yEff q v - 1 < 0)]; linarith
-  refine TwoTerm.parallel_engine hε (by linarith) (by linarith) (by linarith) F
-    (TwoTerm.series_loopless TwoTerm.singleEdge_loopless
-      (TwoTerm.serPow_loopless (TwoTerm.parPow_loopless TwoTerm.singleEdge_loopless 1) r))
-    (TwoTerm.series_noDirectEdge _ _) hzdF ?_ (Or.inr (Or.inl (by linarith)))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_pos (by linarith)]; linarith,
-    by rw [abs_of_pos (by linarith)]; linarith⟩
-
--- Region V*: q > 2, -q / 2 < v < -1
-lemma region_V_star {q v ε : ℝ} (hε : 0 < ε) (_hq : 2 < q) (hv1 : -q / 2 < v) (hv2 : v < -1) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hye_lt : 1 + q / v < -1 := by
-    have : q / v < -2 := by rw [div_lt_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hpow2 : 1 < (1 + q / v) ^ 2 := by nlinarith
-  have hser2 := serSingle_zDiff_and_vEff 1 (by linarith) (by linarith) (ne_of_gt hpow2)
-  let P2 := TwoTerm.serPow TwoTerm.singleEdge 1
-  have hvP2_pos : 0 < P2.vEff q v := by
-    rw [hser2.2]; exact div_pos (by linarith) (by linarith)
-  have h1vP2 : 1 < 1 + P2.vEff q v := by linarith
-  have h1v_neg : 1 + v < 0 := by linarith
-  obtain ⟨r, hr⟩ := exists_pow_gt_real h1vP2 ((1 - q) / (1 + v))
-  let F := TwoTerm.parallel TwoTerm.singleEdge (TwoTerm.parPow P2 r)
-  have hzdF : F.zDiff q v = (P2.zDiff q v) ^ (r + 1) := by
-    rw [TwoTerm.parallel_zDiff, TwoTerm.singleEdge_zDiff, one_mul, TwoTerm.parPow_zDiff]
-  have hzdF_ne : F.zDiff q v ≠ 0 := by rw [hzdF]; exact pow_ne_zero _ hser2.1
-  have h1vF : 1 + F.vEff q v = (1 + v) * (1 + P2.vEff q v) ^ (r + 1) := by
-    have h1 := TwoTerm.parallel_zSame_add_zDiff TwoTerm.singleEdge (TwoTerm.parPow P2 r) q v
-    rw [TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff, TwoTerm.parPow_zSame_add_zDiff] at h1
-    have h2 : P2.zSame q v + P2.zDiff q v = P2.zDiff q v * (1 + P2.vEff q v) := by
-      rw [TwoTerm.vEff, mul_add, mul_one, mul_div_cancel₀ _ hser2.1, add_comm]
-    rw [h2, mul_pow] at h1
-    change 1 + F.zSame q v / F.zDiff q v = (1 + v) * (1 + P2.vEff q v) ^ (r + 1)
-    rw [show 1 + F.zSame q v / F.zDiff q v = (F.zSame q v + F.zDiff q v) / F.zDiff q v by
-      field_simp [hzdF_ne]; ring, h1, hzdF]
-    have hpow : (P2.zDiff q v) ^ (r + 1) ≠ 0 := pow_ne_zero _ hser2.1
-    rw [show (v + 1) * ((P2.zDiff q v) ^ (r + 1) * (1 + P2.vEff q v) ^ (r + 1)) =
-        (P2.zDiff q v) ^ (r + 1) * ((1 + v) * (1 + P2.vEff q v) ^ (r + 1)) by ring,
-      mul_div_cancel_left₀ _ hpow]
-  have hvF_lt : F.vEff q v < -q := by
-    have hge : (1 + P2.vEff q v) ^ r ≤ (1 + P2.vEff q v) ^ (r + 1) :=
-      pow_le_pow_right₀ (le_of_lt h1vP2) (by omega)
-    have hgt : (1 - q) / (1 + v) < (1 + P2.vEff q v) ^ (r + 1) := by linarith
-    have := (div_lt_iff_of_neg h1v_neg).mp hgt
-    linarith
-  have hzsF_ne : F.zSame q v ≠ 0 := by
-    intro h0; have : F.vEff q v = 0 := by unfold TwoTerm.vEff; rw [h0, zero_div]
-    linarith
-  have hyF : F.yEff q v = 1 + q / F.vEff q v := by
-    unfold TwoTerm.yEff TwoTerm.vEff; field_simp [hzsF_ne, hzdF_ne]
-  have hyF_pos : 0 < F.yEff q v := by
-    rw [hyF]; have : -1 < q / F.vEff q v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hyF_lt : F.yEff q v < 1 := by
-    rw [hyF]; linarith [div_neg_of_pos_of_neg (by linarith : 0 < q) (by linarith : F.vEff q v < 0)]
-  refine TwoTerm.series_engine hε (by linarith) (by linarith) (by linarith) F
-    (TwoTerm.parallel_loopless TwoTerm.singleEdge_loopless
-      (TwoTerm.parPow_loopless (TwoTerm.serPow_loopless TwoTerm.singleEdge_loopless 1) r))
-    hzsF_ne ?_ (Or.inr (Or.inl (by linarith)))
-  left
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_pos hyF_pos]; exact hyF_pos,
-    by rw [abs_of_pos hyF_pos]; exact hyF_lt⟩
-
--- Region VI: 2 < q < 4, -2 < v < -q / 2
-lemma region_VI {q v ε : ℝ} (hε : 0 < ε) (hq2 : 2 < q) (_hq4 : q < 4)
-    (hv1 : -2 < v) (hv2 : v < -q / 2) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hr_neg : 1 + q / v < 0 := by
-    have : q / v < -1 := by rw [div_lt_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hr_gt : -1 < 1 + q / v := by
-    have : -2 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hsq_lt : (1 + q / v) ^ 2 < 1 := by nlinarith
-  have hsq_pos : 0 < (1 + q / v) ^ 2 := sq_pos_of_ne_zero (ne_of_lt hr_neg)
-  have hser := serSingle_zDiff_and_vEff 1 (by linarith) (by linarith) (ne_of_lt hsq_lt)
-  have hvP2_lt : (TwoTerm.serPow TwoTerm.singleEdge 1).vEff q v < -2 := by
-    rw [hser.2, div_lt_iff_of_neg (by linarith : (1 + q / v) ^ 2 - 1 < 0)]
+    simp only [r]; linarith
+  have htend : Filter.Tendsto (fun k : ℕ => r ^ (k + 2)) Filter.atTop Filter.atTop :=
+    (tendsto_pow_atTop_atTop_of_one_lt hr1).comp (Filter.tendsto_add_atTop_nat 2)
+  obtain ⟨k, hk⟩ := (htend.eventually (Filter.eventually_gt_atTop (1 - q))).exists
+  let G : SPGraph := SPGraph.edge.serPow (k + 1)
+  have hGS : G.HasSer := trivial
+  obtain ⟨hGAne, hGr⟩ := TTG.edge.serPow_ratio (k + 1) q v (by rw [(TTG.edge_A_B q v).1]; linarith)
+  have hGto : G.toTTG = TTG.edge.serPow (k + 1) := SPGraph.serPow_toTTG SPGraph.edge (k + 1)
+  rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, div_one, ← hGto] at hGr
+  rw [← hGto] at hGAne
+  have hBA : G.toTTG.B q v / G.toTTG.A q v < -1 := by
+    have hqBA : -q < q * (G.toTTG.B q v / G.toTTG.A q v) := by linarith
     nlinarith
-  refine TwoTerm.parallel_engine hε (by linarith) (by linarith) (by linarith)
-    (TwoTerm.serPow TwoTerm.singleEdge 1)
-    (TwoTerm.serPow_loopless TwoTerm.singleEdge_loopless 1)
-    (TwoTerm.serPow_noDirectEdge TwoTerm.singleEdge 0) hser.1 ?_ (Or.inr (Or.inl (by linarith)))
-  right
-  refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_neg (by linarith)]; linarith,
-    by rw [abs_of_neg (by linarith)]; linarith⟩
+  have hGBne : G.toTTG.B q v ≠ 0 := by intro h0; rw [h0, zero_div] at hBA; linarith
+  have hprod : (G.toTTG.A q v / G.toTTG.B q v) * (G.toTTG.B q v / G.toTTG.A q v) = 1 := by
+    field_simp [hGAne, hGBne]
+  exact hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) hε G hGS hGBne
+    (Or.inl ⟨hv, by nlinarith, by nlinarith⟩)
 
--- Region VII: q > 2, m ≥ 4, m - 2 < q < m - 1, -1 < v < 0
-lemma region_VII {q v ε : ℝ} (hε : 0 < ε) (m : ℕ) (hm : 4 ≤ m)
-    (hq_lo : ((m - 2 : ℕ) : ℝ) < q) (hq_hi : q < ((m - 1 : ℕ) : ℝ))
-    (hv1 : -1 < v) (hv0 : v < 0) :
-    ∃ (n m' : ℕ) (a b : Fin m' → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have hq2 : 2 < q := by
-    have : (2 : ℝ) ≤ ((m - 2 : ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ m - 2)
+lemma regionII_spZero {q v ε : ℝ} (hq0 : 0 < q) (hq1 : q < 1) (hv : v < -2) (hε : 0 < ε) :
+    HasSPZero q v ε := by
+  set r := 1 + q / v
+  have hr0 : 0 < r := by
+    have : -1 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
+    simp only [r]; linarith
+  have hr1 : r < 1 := by
+    have : q / v < 0 := div_neg_of_pos_of_neg hq0 (by linarith)
+    simp only [r]; linarith
+  have htend : Filter.Tendsto (fun k : ℕ => r ^ (k + 2)) Filter.atTop (nhds 0) :=
+    (tendsto_pow_atTop_nhds_zero_of_lt_one hr0.le hr1).comp (Filter.tendsto_add_atTop_nat 2)
+  obtain ⟨k, hk⟩ := (htend.eventually (Iio_mem_nhds (by linarith : (0 : ℝ) < 1 - q))).exists
+  let G : SPGraph := SPGraph.edge.serPow (k + 1)
+  have hGS : G.HasSer := trivial
+  obtain ⟨hGAne, hGr⟩ := TTG.edge.serPow_ratio (k + 1) q v (by rw [(TTG.edge_A_B q v).1]; linarith)
+  have hGto : G.toTTG = TTG.edge.serPow (k + 1) := SPGraph.serPow_toTTG SPGraph.edge (k + 1)
+  rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, div_one, ← hGto] at hGr
+  rw [← hGto] at hGAne
+  have hBA : G.toTTG.B q v / G.toTTG.A q v < -1 := by
+    have hqBA : q * (G.toTTG.B q v / G.toTTG.A q v) < -q := by linarith
+    nlinarith
+  have hGBne : G.toTTG.B q v ≠ 0 := by intro h0; rw [h0, zero_div] at hBA; linarith
+  have hprod : (G.toTTG.A q v / G.toTTG.B q v) * (G.toTTG.B q v / G.toTTG.A q v) = 1 := by
+    field_simp [hGAne, hGBne]
+  exact hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) hε G hGS hGBne
+    (Or.inl ⟨hv, by nlinarith, by nlinarith⟩)
+
+lemma regionIII_spZero {q v ε : ℝ} (hq1 : 1 < q) (hq2 : q < 2) (hv : v < -2) (hε : 0 < ε) :
+    HasSPZero q v ε := by
+  set r := 1 + q / v
+  have hr0 : 0 < r := by
+    have : -1 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
+    simp only [r]; linarith
+  have hr1 : r < 1 := by
+    have : q / v < 0 := div_neg_of_pos_of_neg (by linarith) (by linarith)
+    simp only [r]; linarith
+  have htend : Filter.Tendsto (fun k : ℕ => r ^ (k + 2)) Filter.atTop (nhds 0) :=
+    (tendsto_pow_atTop_nhds_zero_of_lt_one hr0.le hr1).comp (Filter.tendsto_add_atTop_nat 2)
+  obtain ⟨k, hk⟩ := (htend.eventually (Iio_mem_nhds (by linarith : (0 : ℝ) < 1 - q / 2))).exists
+  let G : SPGraph := SPGraph.edge.serPow (k + 1)
+  have hGS : G.HasSer := trivial
+  obtain ⟨hGAne, hGr⟩ := TTG.edge.serPow_ratio (k + 1) q v (by rw [(TTG.edge_A_B q v).1]; linarith)
+  have hGto : G.toTTG = TTG.edge.serPow (k + 1) := SPGraph.serPow_toTTG SPGraph.edge (k + 1)
+  rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, div_one, ← hGto] at hGr
+  rw [← hGto] at hGAne
+  have hr_pos : 0 < r ^ (k + 2) := pow_pos hr0 (k + 2)
+  have hBA_lo : -1 < G.toTTG.B q v / G.toTTG.A q v := by
+    have hqBA : -q < q * (G.toTTG.B q v / G.toTTG.A q v) := by linarith
+    nlinarith
+  have hBA_hi : G.toTTG.B q v / G.toTTG.A q v < -(1 / 2 : ℝ) := by
+    have hqBA : q * (G.toTTG.B q v / G.toTTG.A q v) < -(q / 2) := by linarith
+    nlinarith
+  have hGBne : G.toTTG.B q v ≠ 0 := by intro h0; rw [h0, zero_div] at hBA_hi; linarith
+  have hprod : (G.toTTG.A q v / G.toTTG.B q v) * (G.toTTG.B q v / G.toTTG.A q v) = 1 := by
+    field_simp [hGAne, hGBne]
+  exact hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) hε G hGS hGBne
+    (Or.inr (Or.inl ⟨hv, by nlinarith, by nlinarith⟩))
+
+lemma regionV_spZero {q v ε : ℝ} (hq2 : 2 < q) (hv1 : -q < v) (hv2 : v < -2) (hε : 0 < ε) :
+    HasSPZero q v ε := by
+  have hEB : TTG.edge.B q v ≠ 0 := by rw [(TTG.edge_A_B q v).2]; exact one_ne_zero
+  have hEv : TTG.edge.A q v / TTG.edge.B q v = v := by
+    rw [(TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2, div_one]
+  obtain ⟨s, _, hGBne, hG1, hG2⟩ :=
+    lem_GJ7_ttg TTG.edge_loopless hq2 hEB (by rw [hEv]; exact hv1) (by rw [hEv]; exact hv2)
+  let G : SPGraph := ((SPGraph.par .edge .edge).serPow s).ser .edge
+  have hGto : G.toTTG = ((TTG.edge.par TTG.edge).serPow s).ser TTG.edge := by
+    simp only [G, SPGraph.toTTG, SPGraph.serPow_toTTG]
+  rw [← hGto] at hGBne hG1 hG2
+  exact hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) hε G trivial hGBne
+    (Or.inl ⟨hv2, hG1, hG2⟩)
+
+lemma path2_spZero {q v ε : ℝ} (hq0 : 0 < q) (hq1 : q ≠ 1) (hv1 : -2 < v) (hv2 : v < -1)
+    (hq2v : 0 < q + 2 * v) (hε : 0 < ε) : HasSPZero q v ε := by
+  let G : SPGraph := SPGraph.ser .edge .edge
+  have hGA : G.toTTG.A q v = v ^ 2 := by
+    simp only [G, SPGraph.toTTG]
+    rw [(TTG.edge.ser_A_B TTG.edge q v).1, (TTG.edge_A_B q v).1]; ring
+  have hGB : G.toTTG.B q v = q + 2 * v := by
+    simp only [G, SPGraph.toTTG]
+    rw [(TTG.edge.ser_A_B TTG.edge q v).2, (TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2]; ring
+  exact hasSPZero_of_hasSer (ne_of_gt hq0) hq1 (by linarith) hε G trivial
+    (by rw [hGB]; linarith)
+    (Or.inr (Or.inr (Or.inl ⟨hv1, hv2, by rw [hGA, hGB]; exact div_pos (sq_pos_of_neg (by linarith)) hq2v⟩)))
+
+def spDiamond : SPGraph := .par (.ser .edge .edge) (.ser .edge .edge)
+
+lemma spDiamond_A_B (q u : ℝ) :
+    spDiamond.toTTG.A q u = u ^ 2 * (u ^ 2 + 4 * u + 2 * q) ∧
+    spDiamond.toTTG.B q u = (q + 2 * u) ^ 2 := by
+  simp only [spDiamond, SPGraph.toTTG]
+  rw [((TTG.edge.ser TTG.edge).par_A_B (TTG.edge.ser TTG.edge) q u).1,
+    ((TTG.edge.ser TTG.edge).par_A_B (TTG.edge.ser TTG.edge) q u).2,
+    (TTG.edge.ser_A_B TTG.edge q u).1, (TTG.edge.ser_A_B TTG.edge q u).2,
+    (TTG.edge_A_B q u).1, (TTG.edge_A_B q u).2]
+  constructor <;> ring
+
+lemma regionVI_spZero {q v ε : ℝ} (hq2 : 2 < q) (hv1 : -2 < v) (hv2 : v < -1)
+    (hq2v : q + 2 * v < 0) (hε : 0 < ε) : HasSPZero q v ε := by
+  have hGS : spDiamond.HasSer := ⟨trivial, trivial⟩
+  have hA : 0 < spDiamond.toTTG.A q v := by
+    rw [(spDiamond_A_B q v).1]
+    have h1 : 0 < v ^ 2 := sq_pos_of_neg (by linarith)
+    have h2 : 0 < v ^ 2 + 4 * v + 2 * q := by nlinarith
+    exact mul_pos h1 h2
+  have hB : 0 < spDiamond.toTTG.B q v := by
+    rw [(spDiamond_A_B q v).2]
+    exact sq_pos_of_neg hq2v
+  exact hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) hε spDiamond hGS
+    (ne_of_gt hB) (Or.inr (Or.inr (Or.inl ⟨hv1, hv2, div_pos hA hB⟩)))
+
+def spDiamondIterFrom (H : SPGraph) : ℕ → SPGraph
+  | 0 => H
+  | k + 1 => spDiamond.subst (spDiamondIterFrom H k)
+
+lemma spDiamondIterFrom_hasSer (H : SPGraph) {k : ℕ} (hk : 1 ≤ k) :
+    (spDiamondIterFrom H k).HasSer := by
+  cases k with
+  | zero => omega
+  | succ m => exact SPGraph.subst_hasSer (Or.inl ⟨trivial, trivial⟩)
+
+lemma diamond_escape {q u_min δ v₀ r : ℝ} (hq0 : 0 < q)
+    (hδ : 0 < δ) (humin : u_min < -q / 2)
+    (hP : ∀ u, u_min ≤ u → u ≤ 0 → u ^ 3 - 2 * q * u - q ^ 2 ≤ -δ)
+    (H : SPGraph) (hr : 0 < r)
+    (hH_range : ∀ v', |v' - v₀| < r →
+      H.toTTG.B q v' ≠ 0 ∧ u_min < H.toTTG.A q v' / H.toTTG.B q v' ∧
+        H.toTTG.A q v' / H.toTTG.B q v' < 0) :
+    ∃ (v' : ℝ) (G : SPGraph), |v' - v₀| < r ∧ G.HasSer ∧
+      G.toTTG.B q v' ≠ 0 ∧ 0 < G.toTTG.A q v' / G.toTTG.B q v' := by
+  have hden_neg : q + 2 * u_min < 0 := by linarith
+  have hden_sq : 0 < (q + 2 * u_min) ^ 2 := sq_pos_of_neg hden_neg
+  set η := (q / 2) * δ / (q + 2 * u_min) ^ 2
+  have hη : 0 < η := div_pos (mul_pos (half_pos hq0) hδ) hden_sq
+  obtain ⟨N, hN⟩ := exists_nat_gt ((-q / 2 - u_min) / η)
+  have hN_mul : -q / 2 - u_min < (N : ℝ) * η := (div_lt_iff₀ hη).mp hN
+  let Hk : ℕ → SPGraph := spDiamondIterFrom H
+  let Pk : ℕ → Polynomial ℝ := fun k => Classical.choose ((Hk k).toTTG.A_B_poly_v q).1
+  let Qk : ℕ → Polynomial ℝ := fun k => Classical.choose ((Hk k).toTTG.A_B_poly_v q).2
+  have hPk : ∀ k v, (Pk k).eval v = (Hk k).toTTG.A q v := fun k =>
+    Classical.choose_spec ((Hk k).toTTG.A_B_poly_v q).1
+  have hQk : ∀ k v, (Qk k).eval v = (Hk k).toTTG.B q v := fun k =>
+    Classical.choose_spec ((Hk k).toTTG.A_B_poly_v q).2
+  let M : Polynomial ℝ := ∏ k ∈ Finset.range (N + 1),
+    Pk k * Qk k * (Polynomial.C q * Qk k + Polynomial.C 2 * Pk k)
+  have hM1 : 0 < M.eval 1 := by
+    simp only [M, Polynomial.eval_prod, Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_C,
+      hPk, hQk]
+    refine Finset.prod_pos fun k _ => ?_
+    have hpos := (Hk k).A_B_pos_at_one hq0
+    exact mul_pos (mul_pos hpos.1 hpos.2) (by nlinarith [hpos.1, hpos.2])
+  have hM_ne : M ≠ 0 := fun h0 => by rw [h0, Polynomial.eval_zero] at hM1; exact lt_irrefl 0 hM1
+  have hex_v' : ∃ v' ∈ Set.Ioo (v₀ - r) (v₀ + r), M.eval v' ≠ 0 := by
+    by_contra hall
+    push Not at hall
+    have hinf : {x : ℝ | M.IsRoot x}.Infinite :=
+      (Set.Ioo_infinite (by linarith : v₀ - r < v₀ + r)).mono fun x hx => hall x hx
+    exact hM_ne (Polynomial.eq_zero_of_infinite_isRoot M hinf)
+  rcases hex_v' with ⟨v', hv'_mem, hMv'⟩
+  have hv'_close : |v' - v₀| < r := abs_lt.mpr ⟨by linarith [hv'_mem.1], by linarith [hv'_mem.2]⟩
+  have hnonzero : ∀ k ≤ N,
+      (Hk k).toTTG.A q v' ≠ 0 ∧ (Hk k).toTTG.B q v' ≠ 0 ∧
+      q * (Hk k).toTTG.B q v' + 2 * (Hk k).toTTG.A q v' ≠ 0 := by
+    intro k hk
+    simp only [M, Polynomial.eval_prod, Finset.prod_ne_zero_iff] at hMv'
+    have hfac := hMv' k (Finset.mem_range.mpr (by omega))
+    simp only [Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_C, hPk, hQk,
+      mul_ne_zero_iff] at hfac
+    exact ⟨hfac.1.1, hfac.1.2, hfac.2⟩
+  let u : ℕ → ℝ := fun k => (Hk k).toTTG.A q v' / (Hk k).toTTG.B q v'
+  have hu0 : u_min < u 0 ∧ u 0 < 0 := by
+    have h0 := hH_range v' hv'_close
+    exact ⟨h0.2.1, h0.2.2⟩
+  have hu_ne : ∀ k ≤ N, u k ≠ 0 ∧ q + 2 * u k ≠ 0 := by
+    intro k hk
+    obtain ⟨hA, hB, hqBA⟩ := hnonzero k hk
+    refine ⟨div_ne_zero hA hB, ?_⟩
+    intro h0
+    have : q * (Hk k).toTTG.B q v' + 2 * (Hk k).toTTG.A q v' =
+        (q + 2 * u k) * (Hk k).toTTG.B q v' := by simp only [u]; field_simp [hB]
+    rw [h0, zero_mul] at this
+    exact hqBA this
+  have hu_step : ∀ k < N,
+      u (k + 1) - u k = u k * (u k ^ 3 - 2 * q * u k - q ^ 2) / (q + 2 * u k) ^ 2 := by
+    intro k hk
+    have hBk := (hnonzero k (by omega)).2.1
+    obtain ⟨c, hc, hA, hB⟩ := SPGraph.subst_A_B spDiamond (Hk k) q v' hBk
+    have hu_succ : u (k + 1) =
+        u k ^ 2 * (u k ^ 2 + 4 * u k + 2 * q) / (q + 2 * u k) ^ 2 := by
+      change (spDiamond.subst (Hk k)).toTTG.A q v' / (spDiamond.subst (Hk k)).toTTG.B q v' = _
+      rw [hA, hB, mul_div_mul_left _ _ hc, (spDiamond_A_B q _).1, (spDiamond_A_B q _).2]
+    have hq2u : q + 2 * u k ≠ 0 := (hu_ne k (by omega)).2
+    have hq2u2 : (q + 2 * u k) ^ 2 ≠ 0 := pow_ne_zero 2 hq2u
+    rw [hu_succ, eq_div_iff hq2u2, sub_mul, div_mul_cancel₀ _ hq2u2]
+    ring
+  have hex_ge : ∃ k ≤ N, -q / 2 ≤ u k := by
+    by_contra hlt_all
+    push Not at hlt_all
+    have hlb : ∀ k ≤ N, u_min + (k : ℝ) * η ≤ u k := by
+      intro k
+      induction k with
+      | zero => intro _; simp only [Nat.cast_zero, zero_mul, add_zero]; exact hu0.1.le
+      | succ m ih =>
+        intro hm
+        have ihm := ih (by omega)
+        have hum_le : u_min ≤ u m := by
+          have : 0 ≤ (m : ℝ) * η := mul_nonneg (Nat.cast_nonneg m) hη.le
+          linarith
+        have hum_lt : u m < -q / 2 := hlt_all m (by omega)
+        have hPm : u m ^ 3 - 2 * q * u m - q ^ 2 ≤ -δ := hP (u m) hum_le (by linarith)
+        have hnum : (q / 2) * δ ≤ u m * (u m ^ 3 - 2 * q * u m - q ^ 2) := by nlinarith
+        have hden_le : (q + 2 * u m) ^ 2 ≤ (q + 2 * u_min) ^ 2 := by nlinarith
+        have hden_pos : 0 < (q + 2 * u m) ^ 2 := sq_pos_of_neg (by linarith)
+        have hstep_ge : η ≤ u (m + 1) - u m := by
+          rw [hu_step m (by omega)]
+          simp only [η]
+          rw [div_le_div_iff₀ hden_sq hden_pos]
+          nlinarith [mul_pos (half_pos hq0) hδ]
+        push_cast
+        linarith
+    have hN_le := hlb N (le_refl N)
+    have hN_lt := hlt_all N (le_refl N)
     linarith
-  let K := TwoTerm.completeMinusEdge m (by omega)
-  have hKv := TwoTerm.completeMinusEdge_vEff m hm hq_lo hq_hi
-  have hcont_vK : ContinuousAt (fun u => 1 + K.vEff q u) (-1) :=
-    continuousAt_const.add ((K.continuous_zSame_v q).continuousAt.div
-      (K.continuous_zDiff_v q).continuousAt hKv.1)
-  have h1v_pos : 0 < 1 + v := by linarith
-  have h1v_lt : 1 + v < 1 := by linarith
-  have hlim_u : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1) - 1) Filter.atTop (nhds (-1)) := by
-    have hpow : Filter.Tendsto (fun k : ℕ => (1 + v) ^ (k + 1)) Filter.atTop (nhds 0) :=
-      (tendsto_pow_atTop_nhds_zero_of_lt_one (le_of_lt h1v_pos) h1v_lt).comp (Filter.tendsto_add_atTop_nat 1)
-    simpa using hpow.sub tendsto_const_nhds
-  have hev_zd : ∀ᶠ k in Filter.atTop, K.zDiff q ((1 + v) ^ (k + 1) - 1) ≠ 0 :=
-    hlim_u.eventually ((K.continuous_zDiff_v q).continuousAt.eventually_ne hKv.1)
-  have hev_lt : ∀ᶠ k in Filter.atTop, 1 + K.vEff q ((1 + v) ^ (k + 1) - 1) < -1 :=
-    (hcont_vK.tendsto.comp hlim_u).eventually (isOpen_Iio.mem_nhds hKv.2)
-  obtain ⟨k, hzd_K, hlt_K⟩ := (hev_zd.and hev_lt).exists
-  let H := TwoTerm.parPow TwoTerm.singleEdge k
-  let F := TwoTerm.replaceEdges K H
-  have hH_zd : H.zDiff q v = 1 := parSingle_zDiff k q v
-  have hH_vEff : H.vEff q v = (1 + v) ^ (k + 1) - 1 := by
-    have := parSingle_vEff k q v; linarith
-  have hF_zd : F.zDiff q v ≠ 0 := by
-    rw [TwoTerm.replaceEdges_zDiff (TwoTerm.completeMinusEdge_loopless m (by omega)) q v (by rw [hH_zd]; exact one_ne_zero),
-      hH_zd, one_pow, one_mul, hH_vEff]
-    exact hzd_K
-  have hF_vEff : F.vEff q v = K.vEff q ((1 + v) ^ (k + 1) - 1) := by
-    unfold TwoTerm.vEff
-    rw [TwoTerm.replaceEdges_zSame (TwoTerm.completeMinusEdge_loopless m (by omega)) q v (by rw [hH_zd]; exact one_ne_zero),
-      TwoTerm.replaceEdges_zDiff (TwoTerm.completeMinusEdge_loopless m (by omega)) q v (by rw [hH_zd]; exact one_ne_zero),
-      hH_zd, one_pow, one_mul, one_mul, hH_vEff]
-  refine TwoTerm.parallel_engine hε (by linarith) (by linarith) (ne_of_lt hv0) F
-    (TwoTerm.replaceEdges_loopless (TwoTerm.completeMinusEdge_loopless m (by omega))
-      (TwoTerm.parPow_loopless TwoTerm.singleEdge_loopless k))
-    (TwoTerm.replaceEdges_noDirectEdge (TwoTerm.completeMinusEdge_noDirectEdge m (by omega)))
-    hF_zd ?_ (Or.inr (Or.inr (by rw [hF_vEff]; linarith)))
-  right
-  rw [hF_vEff]
-  refine ⟨by rw [abs_of_pos (by linarith)]; linarith,
-    by rw [abs_of_pos (by linarith)]; linarith,
-    by rw [abs_of_neg (by linarith)]; linarith⟩
+  rcases hex_ge with ⟨k, hkN, huk_ge⟩
+  have huk_ne := hu_ne k hkN
+  have huk_gt : -q / 2 < u k := lt_of_le_of_ne huk_ge (fun h => huk_ne.2 (by linarith))
+  by_cases hpos : 0 < u k
+  · have hk1 : 1 ≤ k := by
+      cases k with
+      | zero => linarith [hu0.2]
+      | succ _ => omega
+    exact ⟨v', Hk k, hv'_close, spDiamondIterFrom_hasSer H hk1, (hnonzero k hkN).2.1, hpos⟩
+  · have huk_neg : u k < 0 := lt_of_le_of_ne (not_lt.mp hpos) huk_ne.1
+    let G : SPGraph := (SPGraph.ser .edge .edge).subst (Hk k)
+    have hGS : G.HasSer := SPGraph.subst_hasSer (Or.inl trivial)
+    obtain ⟨c, hc, hGA, hGB⟩ := SPGraph.subst_A_B (SPGraph.ser .edge .edge) (Hk k) q v' (hnonzero k hkN).2.1
+    have hP2A : (SPGraph.ser .edge .edge).toTTG.A q (u k) = (u k) ^ 2 := by
+      simp only [SPGraph.toTTG]; rw [(TTG.edge.ser_A_B TTG.edge q _).1, (TTG.edge_A_B q _).1]; ring
+    have hP2B : (SPGraph.ser .edge .edge).toTTG.B q (u k) = q + 2 * u k := by
+      simp only [SPGraph.toTTG]
+      rw [(TTG.edge.ser_A_B TTG.edge q _).2, (TTG.edge_A_B q _).1, (TTG.edge_A_B q _).2]; ring
+    have hGBne : G.toTTG.B q v' ≠ 0 := by
+      change ((SPGraph.ser .edge .edge).subst (Hk k)).toTTG.B q v' ≠ 0
+      rw [hGB, hP2B]; exact mul_ne_zero hc (by linarith)
+    have hGr : 0 < G.toTTG.A q v' / G.toTTG.B q v' := by
+      change 0 < ((SPGraph.ser .edge .edge).subst (Hk k)).toTTG.A q v' /
+        ((SPGraph.ser .edge .edge).subst (Hk k)).toTTG.B q v'
+      rw [hGA, hGB, mul_div_mul_left _ _ hc, hP2A, hP2B]
+      exact div_pos (sq_pos_of_neg huk_neg) (by linarith)
+    exact ⟨v', G, hv'_close, hGS, hGBne, hGr⟩
 
--- Regions VIII & IX (Parallel Engine using iterG_escape):
--- Given 0 < q < 2, q ≠ 1, -2 < v < -1, and uniform cubic negative bound on [p2 v, -q/2]
-lemma region_VIII_IX {q v ε c : ℝ} (hε : 0 < ε) (hq0 : 0 < q) (hq2 : q < 2) (hq1 : q ≠ 1)
-    (hc : 0 < c) (hv1 : -2 < v) (hv2 : v < -1)
-    (hcubic : ∀ t ∈ Set.Icc (p2 v) (-q / 2), t ^ 3 - 2 * q * t - q ^ 2 ≤ -c)
-    (N : ℕ) (hN : 8 / (q * c) < (N : ℝ)) (hgood : p2 v ∉ badSet q N) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  let D2 := TwoTerm.parallel TwoTerm.singleEdge TwoTerm.singleEdge
-  have hD2_loop : D2.Loopless := TwoTerm.parallel_loopless TwoTerm.singleEdge_loopless TwoTerm.singleEdge_loopless
-  have hD2_zd : D2.zDiff q v ≠ 0 := by
-    rw [TwoTerm.parallel_zDiff, TwoTerm.singleEdge_zDiff]; norm_num
-  have hD2_vEff : D2.vEff q v = p2 v := by
-    have h := par2_vEff TwoTerm.singleEdge (q := q) (v := v) (by rw [TwoTerm.singleEdge_zDiff]; exact one_ne_zero)
-    rw [h.2]; unfold TwoTerm.vEff p2; rw [TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff, div_one]
-  have hp2_lo : -1 < p2 v := by unfold p2; nlinarith
-  have hp2_neg : p2 v < 0 := by unfold p2; nlinarith
-  by_cases hgt : -q / 2 < p2 v
-  · -- Direct P_2(D_2) has vEff > 0!
-    have hden : 2 * D2.vEff q v + q ≠ 0 := by rw [hD2_vEff]; linarith
-    have hser := ser2_vEff D2 (ne_of_gt hq0) hD2_zd hden
-    have hv_pos : 0 < (TwoTerm.series D2 D2).vEff q v := by
-      rw [hser.2, hD2_vEff]
-      exact div_pos (sq_pos_of_ne_zero (ne_of_lt hp2_neg)) (by linarith)
-    refine TwoTerm.parallel_engine hε (ne_of_gt hq0) hq1 (by linarith)
-      (TwoTerm.series D2 D2) (TwoTerm.series_loopless hD2_loop hD2_loop)
-      (TwoTerm.series_noDirectEdge D2 D2) hser.1 ?_ (Or.inr (Or.inl (by linarith)))
-    right
-    exact ⟨by rw [abs_of_neg (by linarith)]; linarith,
-      by rw [abs_of_neg (by linarith)]; linarith,
-      by rw [abs_of_pos (by linarith)]; linarith⟩
-  · have hp2_ne : p2 v ≠ -q / 2 := by
-      intro hEq; apply hgood
-      cases N with
-      | zero => exact Or.inl hEq
-      | succ m => exact Or.inl (Or.inl (Or.inl (Or.inl hEq)))
-    have hp2_lt : p2 v < -q / 2 := lt_of_le_of_ne (not_lt.mp hgt) hp2_ne
-    obtain ⟨F_par, _, hF_loop, hF_nd, hF_zd, hF_v, _, _, _⟩ :=
-      iterG_escape hq0 hq2 hc D2 hD2_loop hD2_zd (by rw [hD2_vEff]; exact hp2_lo)
-        (by rw [hD2_vEff]; exact hp2_lt) (by rw [hD2_vEff]; exact hcubic) N hN
-        (by rw [hD2_vEff]; exact hgood)
-    refine TwoTerm.parallel_engine hε (ne_of_gt hq0) hq1 (by linarith)
-      F_par hF_loop hF_nd hF_zd ?_ (Or.inr (Or.inl (by linarith)))
-    right
-    refine ⟨by rw [abs_of_neg (by linarith)]; linarith,
-      by rw [abs_of_neg (by linarith)]; linarith, ?_⟩
-    rcases hF_v with hpos | hneg
-    · rw [abs_of_pos (by linarith)]; linarith
-    · rw [abs_of_neg (by linarith)]; linarith
-
--- Regions VIII* & IX* (Series Engine using iterG_escape):
--- Given 0 < q < 2, q ≠ 1, -q < v < -q/2, -1 < v, and uniform cubic negative bound on [v, -q/2]
-lemma region_VIII_IX_star {q v ε c : ℝ} (hε : 0 < ε) (hq0 : 0 < q) (hq2 : q < 2) (hq1 : q ≠ 1)
-    (hc : 0 < c) (hv_q : -q < v) (hv_lo : -1 < v) (hv_hi : v < -q / 2)
-    (hcubic : ∀ t ∈ Set.Icc v (-q / 2), t ^ 3 - 2 * q * t - q ^ 2 ≤ -c)
-    (N : ℕ) (hN : 8 / (q * c) < (N : ℝ)) (hgood : v ∉ badSet q N) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ),
-      |q' - q| < ε ∧ q' ≠ 0 ∧ randomCluster a b q' v = 0 := by
-  have he_vEff : TwoTerm.singleEdge.vEff q v = v := by
-    unfold TwoTerm.vEff; rw [TwoTerm.singleEdge_zSame, TwoTerm.singleEdge_zDiff, div_one]
-  obtain ⟨_, F_ser, _, _, _, _, hF_loop, hF_zs, hF_y⟩ :=
-    iterG_escape (v := v) hq0 hq2 hc TwoTerm.singleEdge TwoTerm.singleEdge_loopless
-      (by rw [TwoTerm.singleEdge_zDiff]; exact one_ne_zero)
-      (by rw [he_vEff]; exact hv_lo) (by rw [he_vEff]; exact hv_hi)
-      (by rw [he_vEff]; exact hcubic) N hN (by rw [he_vEff]; exact hgood)
-  have hye_neg : 1 + q / v < 0 := by
-    have : q / v < -1 := by rw [div_lt_iff_of_neg (by linarith)]; linarith
-    linarith
-  have hye_gt : -1 < 1 + q / v := by
-    have : -2 < q / v := by rw [lt_div_iff_of_neg (by linarith)]; linarith
-    linarith
-  refine TwoTerm.series_engine hε (ne_of_gt hq0) hq1 (by linarith) F_ser hF_loop hF_zs ?_
-    (Or.inr (Or.inl hye_neg))
-  right
-  exact ⟨by rw [abs_of_neg hye_neg]; linarith, by rw [abs_of_neg hye_neg]; linarith, hF_y⟩
-
-/-! ### 4D: Cubic Inequalities & Global Density Proof (Part 2) -/
-
-lemma cubic_decreasing_on_neg_sqrt {q t₁ t₂ : ℝ} (hq : 0 < q)
-    (h1 : -Real.sqrt (2 * q / 3) ≤ t₁) (h12 : t₁ < t₂) (h2 : t₂ ≤ 0) :
-    t₂ ^ 3 - 2 * q * t₂ - q ^ 2 < t₁ ^ 3 - 2 * q * t₁ - q ^ 2 := by
-  have hsq : (Real.sqrt (2 * q / 3)) ^ 2 = 2 * q / 3 := Real.sq_sqrt (by linarith)
-  have hfact : (t₂ ^ 3 - 2 * q * t₂ - q ^ 2) - (t₁ ^ 3 - 2 * q * t₁ - q ^ 2) =
-      (t₂ - t₁) * (t₂ ^ 2 + t₁ * t₂ + t₁ ^ 2 - 2 * q) := by ring
-  have ht1_sq : t₁ ^ 2 ≤ 2 * q / 3 := by nlinarith [Real.sqrt_nonneg (2 * q / 3)]
-  have ht2_sq : t₂ ^ 2 < t₁ ^ 2 := by nlinarith
-  have ht12 : t₁ * t₂ < t₁ ^ 2 := by nlinarith
-  nlinarith
-
-lemma cubic_neg_of_gt_32_27 {q : ℝ} (hq : 32 / 27 < q) :
-    ∃ c : ℝ, 0 < c ∧ ∀ t : ℝ, t < 0 → t ^ 3 - 2 * q * t - q ^ 2 ≤ -c := by
-  let r := Real.sqrt (2 * q / 3)
-  have hr_pos : 0 < r := Real.sqrt_pos.mpr (by linarith)
-  have hr_sq : r ^ 2 = 2 * q / 3 := Real.sq_sqrt (by linarith)
-  have hlt : 4 / 3 * q * r < q ^ 2 := by
-    have hsq : (4 / 3 * q * r) ^ 2 < (q ^ 2) ^ 2 := by
-      have : (4 / 3 * q * r) ^ 2 = 32 / 27 * q ^ 3 := by
-        calc (4 / 3 * q * r) ^ 2 = 16 / 9 * q ^ 2 * r ^ 2 := by ring
-          _ = 16 / 9 * q ^ 2 * (2 * q / 3) := by rw [hr_sq]
-          _ = 32 / 27 * q ^ 3 := by ring
-      rw [this]; have hq3 : 0 < q ^ 3 := pow_pos (by linarith) 3; nlinarith
-    nlinarith [sq_nonneg (q ^ 2 - 4 / 3 * q * r)]
-  refine ⟨q ^ 2 - 4 / 3 * q * r, by linarith, ?_⟩
-  intro t ht
-  have hident : (-t - r) ^ 2 * (-t + 2 * r) = -t ^ 3 + 3 * r ^ 2 * t + 2 * r ^ 3 := by ring
-  have hnonneg : 0 ≤ (-t - r) ^ 2 * (-t + 2 * r) := mul_nonneg (sq_nonneg _) (by linarith)
-  have hr3 : 2 * r ^ 3 = 4 / 3 * q * r := by
-    calc 2 * r ^ 3 = 2 * r ^ 2 * r := by ring
-      _ = 2 * (2 * q / 3) * r := by rw [hr_sq]
-      _ = 4 / 3 * q * r := by ring
-  rw [hr_sq, hr3] at hident
+lemma cubic_neg_gt_32_27 {q : ℝ} (hq : 32 / 27 < q) :
+    ∃ δ > 0, ∀ u ≤ 0, u ^ 3 - 2 * q * u - q ^ 2 ≤ -δ := by
+  set c := Real.sqrt (2 * q / 3)
+  have hc_pos : 0 < c := Real.sqrt_pos.mpr (by linarith)
+  have hc_sq : c ^ 2 = 2 * q / 3 := Real.sq_sqrt (by linarith)
+  have hδ : 0 < q ^ 2 - 2 * c ^ 3 := by
+    have h4c6 : 4 * c ^ 6 < q ^ 4 := by
+      have hc6 : c ^ 6 = (c ^ 2) ^ 3 := by ring
+      rw [hc6, hc_sq]
+      have hq3 : 0 < q ^ 3 := pow_pos (by linarith) 3
+      have h1 : q ^ 4 - 4 * (2 * q / 3) ^ 3 = q ^ 3 * (q - 32 / 27) := by ring
+      nlinarith
+    have hsq : (2 * c ^ 3) ^ 2 < (q ^ 2) ^ 2 := by linarith
+    nlinarith [pow_pos hc_pos 3]
+  refine ⟨q ^ 2 - 2 * c ^ 3, hδ, fun u hu => ?_⟩
+  have hid : -(u ^ 3 - 2 * q * u - q ^ 2) =
+      ((-u) - c) ^ 2 * ((-u) + 2 * c) + (q ^ 2 - 2 * c ^ 3) := by
+    have h1 : ((-u) - c) ^ 2 * ((-u) + 2 * c) = (-u) ^ 3 - 3 * c ^ 2 * (-u) + 2 * c ^ 3 := by ring
+    rw [h1, hc_sq]; ring
+  have hnn : 0 ≤ ((-u) - c) ^ 2 * ((-u) + 2 * c) :=
+    mul_nonneg (sq_nonneg _) (by linarith)
   linarith
 
-lemma region_32_27_to_2 {q v ε : ℝ} (hε : 0 < ε) (hq1 : 32 / 27 < q) (hq2 : q < 2) (hv : v < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
-      |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-  -- Perturb v to v₁ ∈ (v - δ, v + δ) avoiding {0, -1, -2, -q/2} and badSet
-  obtain ⟨c, hc, hcub⟩ := cubic_neg_of_gt_32_27 hq1
-  let N := Nat.ceil (8 / (q * c)) + 2
-  have hN : 8 / (q * c) < (N : ℝ) := by
-    dsimp [N]; push_cast; linarith [Nat.le_ceil (8 / (q * c))]
-  let δ := min (ε / 2) (-v / 2)
-  have hδ : 0 < δ := lt_min (half_pos hε) (by linarith)
-  have hbad_p2 : {u : ℝ | p2 u ∈ badSet q N}.Finite := by
-    have : {u : ℝ | p2 u ∈ badSet q N} = ⋃ w ∈ badSet q N, {u : ℝ | p2 u = w} := by ext u; simp
-    rw [this]; exact (badSet_finite q N).biUnion (fun w _ => finite_preimage_p2 w)
-  have hfin : ({-1, -2, -q / 2} ∪ badSet q N ∪ {u : ℝ | p2 u ∈ badSet q N} : Set ℝ).Finite :=
-    ((Set.toFinite _).union (badSet_finite q N)).union hbad_p2
-  obtain ⟨v₁, hv₁_mem, hv₁_good⟩ :=
-    (Set.Ioo_infinite (show v - δ < v + δ by linarith)).exists_notMem_finite hfin
-  have hv₁_dist : |v₁ - v| < ε := by
-    rw [abs_lt]; have := min_le_left (ε / 2) (-v / 2); constructor <;> linarith [hv₁_mem.1, hv₁_mem.2]
-  have hv₁_neg : v₁ < 0 := by
-    have := min_le_right (ε / 2) (-v / 2); linarith [hv₁_mem.2]
-  have hv₁_ne1 : v₁ ≠ -1 := fun h => hv₁_good (Or.inl (Or.inl (Or.inl h)))
-  have hv₁_ne2 : v₁ ≠ -2 := fun h => hv₁_good (Or.inl (Or.inl (Or.inr (Or.inl h))))
-  have hv₁_neh : v₁ ≠ -q / 2 := fun h => hv₁_good (Or.inl (Or.inl (Or.inr (Or.inr h))))
-  have hv₁_nb : v₁ ∉ badSet q N := fun h => hv₁_good (Or.inl (Or.inr h))
-  have hv₁_np2 : p2 v₁ ∉ badSet q N := fun h => hv₁_good (Or.inr h)
-  rcases lt_or_gt_of_ne hv₁_ne2 with hlt2 | hgt2
-  · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_II_III hε (by linarith) hq2 (by linarith) hlt2
-    exact ⟨n, m, a, b, q', v₁, hq', hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
-  · rcases lt_or_gt_of_ne hv₁_ne1 with hlt1 | hgt1
-    · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_VIII_IX hε (by linarith) hq2 (by linarith)
-        hc hgt2 hlt1 (fun t ht => hcub t (by linarith [ht.2])) N hN hv₁_np2
-      exact ⟨n, m, a, b, q', v₁, hq', hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
-    · rcases lt_or_gt_of_ne hv₁_neh with hlth | hgth
-      · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_VIII_IX_star hε (by linarith) hq2 (by linarith)
-          hc (by linarith) hgt1 hlth (fun t ht => hcub t (by linarith [ht.2])) N hN hv₁_nb
-        exact ⟨n, m, a, b, q', v₁, hq', hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
-      · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_II_III_star hε (by linarith) hq2 (by linarith) hgth hv₁_neg
-        exact ⟨n, m, a, b, q', v₁, hq', hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
+lemma regionIX_spZero {q v ε : ℝ} (hq1 : 32 / 27 < q) (hq2 : q < 2)
+    (hv1 : -2 < v) (hv2 : v < -1) (hε : 0 < ε) : HasSPZero q v ε := by
+  by_cases hpos : 0 < q + 2 * v
+  · exact path2_spZero (by linarith) (by linarith) hv1 hv2 hpos hε
+  · obtain ⟨δ, hδ, hP⟩ := cubic_neg_gt_32_27 hq1
+    set r := min (ε / 2) (min ((v + 2) / 2) ((-1 - v) / 2))
+    have hr : 0 < r := lt_min (half_pos hε) (lt_min (by linarith) (by linarith))
+    have hH_range : ∀ v', |v' - v| < r →
+        SPGraph.edge.toTTG.B q v' ≠ 0 ∧ -2 < SPGraph.edge.toTTG.A q v' / SPGraph.edge.toTTG.B q v' ∧
+          SPGraph.edge.toTTG.A q v' / SPGraph.edge.toTTG.B q v' < 0 := by
+      intro v' hv'
+      have h1 : |v' - v| < (v + 2) / 2 := lt_of_lt_of_le hv' (le_trans (min_le_right _ _) (min_le_left _ _))
+      have h2 : |v' - v| < (-1 - v) / 2 := lt_of_lt_of_le hv' (le_trans (min_le_right _ _) (min_le_right _ _))
+      rw [abs_lt] at h1 h2
+      simp only [SPGraph.toTTG]
+      rw [(TTG.edge_A_B q v').1, (TTG.edge_A_B q v').2, div_one]
+      exact ⟨one_ne_zero, by linarith, by linarith⟩
+    obtain ⟨v', G, hv'_close, hGS, hGBne, hGr⟩ :=
+      diamond_escape (by linarith) hδ (by linarith : (-2 : ℝ) < -q / 2)
+        (fun u _ hu => hP u hu) SPGraph.edge hr hH_range
+    have hv'1 : -2 < v' := by
+      have h1 : |v' - v| < (v + 2) / 2 :=
+        lt_of_lt_of_le hv'_close (le_trans (min_le_right _ _) (min_le_left _ _))
+      linarith [(abs_lt.mp h1).1]
+    have hv'2 : v' < -1 := by
+      have h2 : |v' - v| < (-1 - v) / 2 :=
+        lt_of_lt_of_le hv'_close (le_trans (min_le_right _ _) (min_le_right _ _))
+      linarith [(abs_lt.mp h2).2]
+    have hv'_half : |v' - v| < ε / 2 := lt_of_lt_of_le hv'_close (min_le_left _ _)
+    have hsp := hasSPZero_of_hasSer (by linarith) (by linarith) (by linarith) (half_pos hε)
+      G hGS hGBne (Or.inr (Or.inr (Or.inl ⟨hv'1, hv'2, hGr⟩)))
+    exact hsp.of_shift (by simp [half_pos hε]) hv'_half
 
-lemma region_2_to_4 {q v ε : ℝ} (hε : 0 < ε) (hq2 : 2 < q) (hq4 : q < 4) (hv : v < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
-      |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-  -- Perturb q to q₁ avoiding {3} and roots of q^4 - 9q^3 + 32q^2 - 53q + 29
-  let P4 : Polynomial ℝ := Polynomial.X ^ 4 - Polynomial.C 9 * Polynomial.X ^ 3 +
-    Polynomial.C 32 * Polynomial.X ^ 2 - Polynomial.C 53 * Polynomial.X + Polynomial.C 29
-  have hP4_ne : P4 ≠ 0 := by
-    intro h0; have := congrArg (fun p : Polynomial ℝ => p.eval 0) h0; simp [P4] at this
-  have hfin_q : ({3} ∪ {x : ℝ | P4.eval x = 0} : Set ℝ).Finite := by
-    refine (Set.finite_singleton 3).union ((P4.roots.toFinset.finite_toSet).subset ?_)
-    intro x hx; have hx' : P4.eval x = 0 := hx; simp [Polynomial.mem_roots hP4_ne, hx']
-  let δq := min (ε / 2) (min (q - 2) (4 - q) / 2)
-  have hδq : 0 < δq := by
-    have : 0 < min (q - 2) (4 - q) := lt_min (by linarith) (by linarith)
-    positivity
-  obtain ⟨q₁, hq₁_mem, hq₁_good⟩ :=
-    (Set.Ioo_infinite (show q - δq < q + δq by linarith)).exists_notMem_finite hfin_q
-  have hq₁_2 : 2 < q₁ := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_left (q - 2) (4 - q)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hq₁_mem.1]
-  have hq₁_4 : q₁ < 4 := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_right (q - 2) (4 - q)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hq₁_mem.2]
-  have hq₁_3 : q₁ ≠ 3 := fun h => hq₁_good (Or.inl h)
-  have hq₁_poly : q₁ ^ 4 - 9 * q₁ ^ 3 + 32 * q₁ ^ 2 - 53 * q₁ + 29 ≠ 0 := by
-    intro h0; apply hq₁_good; right
-    change P4.eval q₁ = 0
-    simp only [P4, Polynomial.eval_add, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_pow,
-      Polynomial.eval_C, Polynomial.eval_X]
-    linarith
-  have hq₁_dist : |q₁ - q| < ε / 2 := by
-    rw [abs_lt]; have : δq ≤ ε / 2 := min_le_left _ _; constructor <;> linarith [hq₁_mem.1, hq₁_mem.2]
-  -- Perturb v to v₁ avoiding {-1, -2, -q₁, -q₁/2}
-  let δv := min (ε / 2) (-v / 2)
-  have hδv : 0 < δv := lt_min (half_pos hε) (by linarith)
-  obtain ⟨v₁, hv₁_mem, hv₁_good⟩ :=
-    (Set.Ioo_infinite (show v - δv < v + δv by linarith)).exists_notMem_finite
-      (Set.toFinite ({-1, -2, -q₁, -q₁ / 2} : Set ℝ))
-  have hv₁_dist : |v₁ - v| < ε := by
-    rw [abs_lt]; have := min_le_left (ε / 2) (-v / 2); constructor <;> linarith [hv₁_mem.1, hv₁_mem.2]
-  have hv₁_neg : v₁ < 0 := by have := min_le_right (ε / 2) (-v / 2); linarith [hv₁_mem.2]
-  have hv₁_ne1 : v₁ ≠ -1 := fun h => hv₁_good (Or.inl h)
-  have hv₁_ne2 : v₁ ≠ -2 := fun h => hv₁_good (Or.inr (Or.inl h))
-  have hv₁_neq : v₁ ≠ -q₁ := fun h => hv₁_good (Or.inr (Or.inr (Or.inl h)))
-  have hv₁_neh : v₁ ≠ -q₁ / 2 := fun h => hv₁_good (Or.inr (Or.inr (Or.inr h)))
-  have hlift : (∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ), |q' - q₁| < ε / 2 ∧ q' ≠ 0 ∧ randomCluster a b q' v₁ = 0) →
-      ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ), |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-    rintro ⟨n, m, a, b, q', hq', hq'0, hz⟩
-    refine ⟨n, m, a, b, q', v₁, ?_, hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
-    have := abs_add_le (q' - q₁) (q₁ - q)
-    rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-    linarith
-  apply hlift
-  rcases lt_or_gt_of_ne hv₁_neq with hltq | hgtq
-  · exact region_IV (half_pos hε) hq₁_2 hq₁_4 hq₁_3 hq₁_poly hltq
-  · rcases lt_or_gt_of_ne hv₁_ne2 with hlt2 | hgt2
-    · exact region_V (half_pos hε) hq₁_2 hgtq hlt2
-    · rcases lt_or_gt_of_ne hv₁_ne1 with hlt1 | hgt1
-      · rcases lt_or_gt_of_ne hv₁_neh with hlth | hgth
-        · exact region_VI (half_pos hε) hq₁_2 hq₁_4 hgt2 hlth
-        · exact region_V_star (half_pos hε) hq₁_2 hgth hlt1
-      · rcases lt_or_gt_of_ne hq₁_3 with hlt3 | hgt3
-        · exact region_VII (half_pos hε) 4 (le_refl 4) (by norm_num; linarith) (by norm_num; linarith) hgt1 hv₁_neg
-        · exact region_VII (half_pos hε) 5 (by omega) (by norm_num; linarith) (by norm_num; linarith) hgt1 hv₁_neg
-
-lemma region_gt_4 {q v ε : ℝ} (hε : 0 < ε) (hq4 : 4 < q) (hv1 : -q < v) (hv0 : v < 0) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
-      |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-  -- Perturb q to a non-integer q₁ > 4 with -q₁ < v
-  let δq := min (ε / 2) (min (q - 4) (v + q) / 2)
-  have hδq : 0 < δq := by
-    have : 0 < min (q - 4) (v + q) := lt_min (by linarith) (by linarith)
-    positivity
-  -- Pick q₁ ∈ (q - δq, q + δq) not in ℕ
-  let m0 := Nat.floor (q + δq) + 1
-  have hfin_q : ((Finset.range (m0 + 1)).image (Nat.cast : ℕ → ℝ) : Set ℝ).Finite :=
-    Finset.finite_toSet _
-  obtain ⟨q₁, hq₁_mem, hq₁_not_nat⟩ :=
-    (Set.Ioo_infinite (show q - δq < q + δq by linarith)).exists_notMem_finite hfin_q
-  have hq₁_4 : 4 < q₁ := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_left (q - 4) (v + q)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hq₁_mem.1]
-  have hv_q1 : -q₁ < v := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_right (q - 4) (v + q)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hq₁_mem.1]
-  have hq₁_dist : |q₁ - q| < ε / 2 := by
-    rw [abs_lt]; have : δq ≤ ε / 2 := min_le_left _ _; constructor <;> linarith [hq₁_mem.1, hq₁_mem.2]
-  let m := Nat.floor q₁ + 2
-  have hm4 : 4 ≤ m := by
-    have : 4 ≤ Nat.floor q₁ := Nat.le_floor (by norm_num; linarith)
-    omega
-  have hm_hi : q₁ < ((m - 1 : ℕ) : ℝ) := by
-    have heq : m - 1 = Nat.floor q₁ + 1 := by omega
-    rw [heq]; push_cast; exact Nat.lt_floor_add_one q₁
-  have hm_lo : ((m - 2 : ℕ) : ℝ) < q₁ := by
-    have heq : m - 2 = Nat.floor q₁ := by omega
-    rw [heq]
-    have hle : (Nat.floor q₁ : ℝ) ≤ q₁ := Nat.floor_le (by linarith)
-    refine lt_of_le_of_ne hle ?_
-    intro hEq
-    apply hq₁_not_nat
-    simp only [Finset.coe_image, Set.mem_image, Finset.mem_coe, Finset.mem_range]
-    refine ⟨Nat.floor q₁, ?_, hEq⟩
-    have : Nat.floor q₁ ≤ Nat.floor (q + δq) := Nat.floor_mono (le_of_lt hq₁_mem.2)
-    omega
-  -- Perturb v to v₁ ∈ (-q₁, 0) avoiding {-1, -2}
-  let δv := min (ε / 2) (min (-v) (v + q₁) / 2)
-  have hδv : 0 < δv := by
-    have : 0 < min (-v) (v + q₁) := lt_min (by linarith) (by linarith)
-    positivity
-  obtain ⟨v₁, hv₁_mem, hv₁_good⟩ :=
-    (Set.Ioo_infinite (show v - δv < v + δv by linarith)).exists_notMem_finite
-      (Set.toFinite ({-1, -2} : Set ℝ))
-  have hv₁_dist : |v₁ - v| < ε := by
-    rw [abs_lt]; have : δv ≤ ε / 2 := min_le_left _ _; constructor <;> linarith [hv₁_mem.1, hv₁_mem.2]
-  have hv₁_neg : v₁ < 0 := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_left (-v) (v + q₁)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hv₁_mem.2]
-  have hv₁_q1 : -q₁ < v₁ := by
-    have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_right (-v) (v + q₁)) (by norm_num : (0 : ℝ) ≤ 2))
-    linarith [hv₁_mem.1]
-  have hv₁_ne1 : v₁ ≠ -1 := fun h => hv₁_good (Or.inl h)
-  have hv₁_ne2 : v₁ ≠ -2 := fun h => hv₁_good (Or.inr h)
-  have hlift : (∃ (n m' : ℕ) (a b : Fin m' → Fin n) (q' : ℝ), |q' - q₁| < ε / 2 ∧ q' ≠ 0 ∧ randomCluster a b q' v₁ = 0) →
-      ∃ (n m' : ℕ) (a b : Fin m' → Fin n) (q' v' : ℝ), |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-    rintro ⟨n, m', a, b, q', hq', hq'0, hz⟩
-    refine ⟨n, m', a, b, q', v₁, ?_, hv₁_dist, hq'0, ne_of_lt hv₁_neg, hz⟩
-    have := abs_add_le (q' - q₁) (q₁ - q)
-    rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-    linarith
-  apply hlift
-  rcases lt_or_gt_of_ne hv₁_ne2 with hlt2 | hgt2
-  · exact region_V (half_pos hε) (by linarith) hv₁_q1 hlt2
-  · rcases lt_or_gt_of_ne hv₁_ne1 with hlt1 | hgt1
-    · exact region_V_star (half_pos hε) (by linarith) (by linarith) hlt1
-    · exact region_VII (half_pos hε) m hm4 hm_lo hm_hi hgt1 hv₁_neg
-
-lemma region_0_to_32_27 {q v ε : ℝ} (hε : 0 < ε) (hq0 : 0 < q) (hqle : q ≤ 32 / 27)
-    (w : ℝ) (hw_lo : -Real.sqrt (2 * q / 3) ≤ w) (hw_neg : w < 0)
-    (hw_eq : w ^ 3 - 2 * q * w - q ^ 2 = 0) (hv : v < q / w ∨ (w < v ∧ v < 0)) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
-      |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-  -- First prove basic bounds on w: -1 < -√(2q/3) ≤ w < -q/2 and -q < w and -2 < q/w < -1
-  have hsqrt_lt1 : Real.sqrt (2 * q / 3) < 1 := by
-    rw [Real.sqrt_lt' (by norm_num)]; linarith
-  have hw_gt_neg1 : -1 < w := by linarith
-  have hw_lt_half : w < -q / 2 := by
-    by_contra hge; push Not at hge
-    have h1 : -Real.sqrt (2 * q / 3) ≤ -q / 2 := by
-      rw [show -q / 2 = -(q / 2) by ring, neg_le_neg_iff]
-      have hsq : (q / 2) ^ 2 ≤ 2 * q / 3 := by nlinarith
-      calc q / 2 = Real.sqrt ((q / 2) ^ 2) := (Real.sqrt_sq (by linarith)).symm
-        _ ≤ Real.sqrt (2 * q / 3) := Real.sqrt_le_sqrt hsq
-    have hcub_half : (-q / 2) ^ 3 - 2 * q * (-q / 2) - q ^ 2 = -q ^ 3 / 8 := by ring
-    rcases eq_or_lt_of_le hge with rfl | hlt
-    · have : -q ^ 3 / 8 = 0 := by linarith
-      have hq3 : 0 < q ^ 3 := pow_pos hq0 3
-      linarith
-    · have hdec := cubic_decreasing_on_neg_sqrt hq0 h1 hlt (le_of_lt hw_neg)
-      nlinarith
-  have hw_gt_negq : -q < w := by
-    by_cases hq_small : q ≤ 2 / 3
-    · have h1 : -Real.sqrt (2 * q / 3) ≤ -q := by
-        rw [neg_le_neg_iff]
-        calc q = Real.sqrt (q ^ 2) := (Real.sqrt_sq (le_of_lt hq0)).symm
-          _ ≤ Real.sqrt (2 * q / 3) := Real.sqrt_le_sqrt (by nlinarith)
-      by_contra hle; push Not at hle
-      have hcub_q : (-q) ^ 3 - 2 * q * (-q) - q ^ 2 = q ^ 2 * (1 - q) := by ring
-      rcases eq_or_lt_of_le hle with rfl | hlt
-      · nlinarith
-      · have hdec := cubic_decreasing_on_neg_sqrt hq0 hw_lo hlt (by linarith)
-        nlinarith
-    · push Not at hq_small
-      have : Real.sqrt (2 * q / 3) < q := by
+lemma branch2_w_bounds {q w : ℝ} (hq0 : 0 < q) (hq1 : q < 32 / 27)
+    (hw1 : -Real.sqrt (2 * q / 3) ≤ w) (hw2 : w < 0) (hw3 : w ^ 3 - 2 * q * w - q ^ 2 = 0) :
+    -q < w ∧ w < -q / 2 ∧ -2 < q / w ∧ q / w < -1 ∧ (q / w) * (q / w + 2) = w := by
+  have hcsq : Real.sqrt (2 * q / 3) ^ 2 = 2 * q / 3 := Real.sq_sqrt (by linarith)
+  have hw_sq : w ^ 2 ≤ 2 * q / 3 := by
+    have h1 : 0 ≤ -w := by linarith
+    have h2 : -w ≤ Real.sqrt (2 * q / 3) := by linarith
+    nlinarith
+  have hw_lt : w < -q / 2 := by
+    by_contra hge
+    push Not at hge
+    have hfac : (-q / 2) ^ 3 - 2 * q * (-q / 2) - q ^ 2 =
+        (-q / 2 - w) * ((-q / 2) ^ 2 + (-q / 2) * w + w ^ 2 - 2 * q) := by
+      linear_combination hw3
+    have hlhs : (-q / 2) ^ 3 - 2 * q * (-q / 2) - q ^ 2 = -(q ^ 3 / 8) := by ring
+    have hq2_bound : (-q / 2) ^ 2 + (-q / 2) * w + w ^ 2 < 2 * q := by nlinarith
+    have hneg_lhs : (-q / 2) ^ 3 - 2 * q * (-q / 2) - q ^ 2 < 0 := by
+      rw [hlhs]; have : 0 < q ^ 3 := pow_pos hq0 3; linarith
+    nlinarith
+  have hw_gt : -q < w := by
+    by_cases hq23 : 2 / 3 < q
+    · have hlt : Real.sqrt (2 * q / 3) < q := by
         rw [Real.sqrt_lt' hq0]; nlinarith
       linarith
-  have hqw_lt : q / w < -1 := by rw [div_lt_iff_of_neg hw_neg]; linarith
-  have hqw_gt : -2 < q / w := by rw [lt_div_iff_of_neg hw_neg]; linarith
-  -- If q = 32/27, perturb q slightly upward into (32/27, 2)
-  by_cases hq_top : q = 32 / 27
-  · have hv_neg : v < 0 := by
-      rcases hv with h | ⟨_, h⟩
-      · linarith
-      · exact h
-    let q₁ := 32 / 27 + min (ε / 2) (1 / 2)
-    have hq₁_lo : 32 / 27 < q₁ := by dsimp [q₁]; linarith [lt_min (half_pos hε) (by norm_num : (0 : ℝ) < 1 / 2)]
-    have hq₁_hi : q₁ < 2 := by dsimp [q₁]; linarith [min_le_right (ε / 2) (1 / 2)]
-    obtain ⟨n, m, a, b, q', v', hq', hv', hq'0, hv'0, hz⟩ := region_32_27_to_2 (half_pos hε) hq₁_lo hq₁_hi hv_neg
-    refine ⟨n, m, a, b, q', v', ?_, lt_trans hv' (half_lt_self hε), hq'0, hv'0, hz⟩
-    have h1 : |q₁ - q| ≤ ε / 2 := by
-      rw [hq_top]; dsimp [q₁]; rw [add_sub_cancel_left, abs_of_pos (lt_min (half_pos hε) (by norm_num))]
-      exact min_le_left _ _
-    have := abs_add_le (q' - q₁) (q₁ - q)
-    rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-    linarith
-  have hq_lt : q < 32 / 27 := lt_of_le_of_ne hqle hq_top
-  -- Split into the 3 cases: v < -2, -2 ≤ v < q/w, or w < v < 0
-  rcases hv with hlt_qw | ⟨hgt_w, hv_neg⟩
-  · by_cases hv_le2 : v ≤ -2
-    · -- Perturb slightly to q₁ ∈ (0, 2) \ {1} and v₁ < -2
-      let δq := min (ε / 2) (min q (2 - q) / 2)
-      have hδq : 0 < δq := by have : 0 < min q (2 - q) := lt_min hq0 (by linarith); positivity
-      obtain ⟨q₁, hq₁_mem, hq₁_ne1⟩ :=
-        (Set.Ioo_infinite (show q - δq < q + δq by linarith)).exists_notMem_finite (Set.finite_singleton (1 : ℝ))
-      have hq₁_0 : 0 < q₁ := by
-        have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_left q (2 - q)) (by norm_num : (0 : ℝ) ≤ 2))
-        linarith [hq₁_mem.1]
-      have hq₁_2 : q₁ < 2 := by
-        have := le_trans (min_le_right (ε / 2) _) (div_le_div_of_nonneg_right (min_le_right q (2 - q)) (by norm_num : (0 : ℝ) ≤ 2))
-        linarith [hq₁_mem.2]
-      have hq₁_dist : |q₁ - q| < ε / 2 := by
-        rw [abs_lt]; have : δq ≤ ε / 2 := min_le_left _ _; constructor <;> linarith [hq₁_mem.1, hq₁_mem.2]
-      let v₁ := v - ε / 2
-      have hv₁_lt2 : v₁ < -2 := by dsimp [v₁]; linarith
-      obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_II_III (half_pos hε) hq₁_0 hq₁_2 hq₁_ne1 hv₁_lt2
-      refine ⟨n, m, a, b, q', v₁, ?_, by dsimp [v₁]; rw [sub_sub_cancel_left, abs_neg, abs_of_pos (half_pos hε)]; exact half_lt_self hε,
-        hq'0, by linarith, hz⟩
-      have := abs_add_le (q' - q₁) (q₁ - q)
-      rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-      linarith
-    · -- -2 < v < q/w < -1: then p2 v > p2 (q/w) = w ≥ -√(2q/3), so (p2 v)^3 - 2q(p2 v) - q^2 < 0!
-      push Not at hv_le2
-      have hp2_qw : p2 (q / w) = w := by
-        unfold p2
-        have hw_ne : w ≠ 0 := ne_of_lt hw_neg
-        field_simp [hw_ne]; linarith
-      have hp2_gt_w : w < p2 v := by
-        rw [← hp2_qw]; unfold p2; nlinarith
-      have hp2_neg : p2 v < 0 := by unfold p2; nlinarith
-      have hcub_p2 : (p2 v) ^ 3 - 2 * q * (p2 v) - q ^ 2 < 0 := by
-        have hdec := cubic_decreasing_on_neg_sqrt hq0 hw_lo hp2_gt_w (le_of_lt hp2_neg)
+    · by_contra hle
+      push Not at hle
+      have hfac : (-q) ^ 3 - 2 * q * (-q) - q ^ 2 =
+          (-q - w) * ((-q) ^ 2 + (-q) * w + w ^ 2 - 2 * q) := by
+        linear_combination hw3
+      have hlhs : (-q) ^ 3 - 2 * q * (-q) - q ^ 2 = q ^ 2 * (1 - q) := by ring
+      have hpos_lhs : 0 < q ^ 2 * (1 - q) := mul_pos (sq_pos_of_pos hq0) (by linarith)
+      have hne_w : w ≠ -q := by
+        intro heq; rw [heq] at hw3
+        have : (-q) ^ 3 - 2 * q * (-q) - q ^ 2 = q ^ 2 * (1 - q) := by ring
         linarith
-      -- Both -√(2q/3) < p2 v and (p2 v)^3 - 2q(p2 v) - q^2 < 0 are STRICT open conditions in (q, v)!
-      -- First perturb q to q₁ ∈ (0, 2) \ {1} keeping both strict inequalities
-      have hcont_q1 : ContinuousAt (fun x => -Real.sqrt (2 * x / 3)) q :=
-        (Real.continuous_sqrt.comp (continuous_const.mul continuous_id |>.div_const 3)).neg.continuousAt
-      have hcont_q2 : ContinuousAt (fun x => (p2 v) ^ 3 - 2 * x * (p2 v) - x ^ 2) q :=
-        ((continuous_const.sub ((continuous_const.mul continuous_id).mul continuous_const)).sub (continuous_pow 2)).continuousAt
-      have hopen_q : ∀ᶠ x in nhds q,
-          |x - q| < ε / 2 ∧ 0 < x ∧ x < 2 ∧ -Real.sqrt (2 * x / 3) < p2 v ∧
-          (p2 v) ^ 3 - 2 * x * (p2 v) - x ^ 2 < 0 := by
-        have e1 : ∀ᶠ x in nhds q, |x - q| < ε / 2 := Metric.ball_mem_nhds q (half_pos hε)
-        have e2 : ∀ᶠ x in nhds q, 0 < x := isOpen_Ioi.mem_nhds hq0
-        have e3 : ∀ᶠ x in nhds q, x < 2 := isOpen_Iio.mem_nhds (by linarith : q < 2)
-        have e4 : ∀ᶠ x in nhds q, -Real.sqrt (2 * x / 3) < p2 v :=
-          hcont_q1.eventually (isOpen_Iio.mem_nhds (lt_of_le_of_lt hw_lo hp2_gt_w))
-        have e5 : ∀ᶠ x in nhds q, (p2 v) ^ 3 - 2 * x * (p2 v) - x ^ 2 < 0 :=
-          hcont_q2.eventually (isOpen_Iio.mem_nhds hcub_p2)
-        filter_upwards [e1, e2, e3, e4, e5] with x p1 p2' p3 p4 p5
-        exact ⟨p1, p2', p3, p4, p5⟩
-      rw [Metric.eventually_nhds_iff] at hopen_q
-      obtain ⟨δq, hδq, hball_q⟩ := hopen_q
-      obtain ⟨q₁, hq₁_mem, hq₁_ne1⟩ :=
-        (Set.Ioo_infinite (show q - δq / 2 < q + δq / 2 by linarith)).exists_notMem_finite
-          (Set.finite_singleton (1 : ℝ))
-      have hq₁_ball : dist q₁ q < δq := by
-        rw [Real.dist_eq, abs_lt]; constructor <;> linarith [hq₁_mem.1, hq₁_mem.2]
-      obtain ⟨hq₁_dist, hq₁_0, hq₁_2, hq₁_sqrt, hq₁_cub⟩ := hball_q hq₁_ball
-      -- Now perturb v to v₁ ∈ (-2, -1) preserving -√(2q₁/3) < p2 v₁ and cubic(p2 v₁) ≤ -c and avoiding badSet
-      let c := -((p2 v) ^ 3 - 2 * q₁ * (p2 v) - q₁ ^ 2) / 2
-      have hc : 0 < c := by dsimp [c]; linarith
-      let N := Nat.ceil (8 / (q₁ * c)) + 2
-      have hN : 8 / (q₁ * c) < (N : ℝ) := by dsimp [N]; push_cast; linarith [Nat.le_ceil (8 / (q₁ * c))]
-      have hcont_p2 : Continuous p2 := continuous_id.mul (continuous_id.add continuous_const)
-      have hopen_v : ∀ᶠ u in nhds v,
-          |u - v| < ε ∧ -2 < u ∧ u < -1 ∧ -Real.sqrt (2 * q₁ / 3) < p2 u ∧
-          (p2 u) ^ 3 - 2 * q₁ * (p2 u) - q₁ ^ 2 < -c := by
-        have e1 : ∀ᶠ u in nhds v, |u - v| < ε := Metric.ball_mem_nhds v hε
-        have e2 : ∀ᶠ u in nhds v, -2 < u := isOpen_Ioi.mem_nhds hv_le2
-        have e3 : ∀ᶠ u in nhds v, u < -1 := isOpen_Iio.mem_nhds (show v < -1 by linarith)
-        have e4 : ∀ᶠ u in nhds v, -Real.sqrt (2 * q₁ / 3) < p2 u :=
-          hcont_p2.continuousAt.eventually (isOpen_Ioi.mem_nhds hq₁_sqrt)
-        have hcont_c3 : Continuous (fun u => (p2 u) ^ 3 - 2 * q₁ * (p2 u) - q₁ ^ 2) :=
-          ((hcont_p2.pow 3).sub (continuous_const.mul hcont_p2)).sub continuous_const
-        have e5 : ∀ᶠ u in nhds v, (p2 u) ^ 3 - 2 * q₁ * (p2 u) - q₁ ^ 2 < -c :=
-          hcont_c3.continuousAt.eventually (isOpen_Iio.mem_nhds (show (p2 v) ^ 3 - 2 * q₁ * (p2 v) - q₁ ^ 2 < -c by dsimp [c]; linarith))
-        filter_upwards [e1, e2, e3, e4, e5] with u p1 p2' p3 p4 p5
-        exact ⟨p1, p2', p3, p4, p5⟩
-      rw [Metric.eventually_nhds_iff] at hopen_v
-      obtain ⟨δv, hδv, hball_v⟩ := hopen_v
-      have hbad_p2 : {u : ℝ | p2 u ∈ badSet q₁ N}.Finite := by
-        have : {u : ℝ | p2 u ∈ badSet q₁ N} = ⋃ z ∈ badSet q₁ N, {u : ℝ | p2 u = z} := by ext u; simp
-        rw [this]; exact (badSet_finite q₁ N).biUnion (fun z _ => finite_preimage_p2 z)
-      obtain ⟨v₁, hv₁_mem, hv₁_good⟩ :=
-        (Set.Ioo_infinite (show v - δv / 2 < v + δv / 2 by linarith)).exists_notMem_finite hbad_p2
-      have hv₁_ball : dist v₁ v < δv := by
-        rw [Real.dist_eq, abs_lt]; constructor <;> linarith [hv₁_mem.1, hv₁_mem.2]
-      obtain ⟨hv₁_dist, hv₁_2, hv₁_1, hv₁_sqrt, hv₁_cub⟩ := hball_v hv₁_ball
-      have hcub_all : ∀ t ∈ Set.Icc (p2 v₁) (-q₁ / 2), t ^ 3 - 2 * q₁ * t - q₁ ^ 2 ≤ -c := by
-        intro t ⟨ht1, ht2⟩
-        rcases eq_or_lt_of_le ht1 with rfl | hlt
-        · exact le_of_lt hv₁_cub
-        · have hdec := cubic_decreasing_on_neg_sqrt hq₁_0 (le_of_lt hv₁_sqrt) hlt (by linarith)
+      have hw_strict : w < -q := lt_of_le_of_ne hle hne_w
+      have hmid : (-q) ^ 2 + (-q) * w + w ^ 2 < 2 * q := by nlinarith
+      nlinarith
+  have hqw_lo : -2 < q / w := by rw [lt_div_iff_of_neg hw2]; linarith
+  have hqw_hi : q / w < -1 := by rw [div_lt_iff_of_neg hw2]; linarith
+  have hqw_id : (q / w) * (q / w + 2) = w := by
+    have hw0 : w ≠ 0 := ne_of_lt hw2
+    field_simp [hw0]
+    linear_combination -hw3
+  exact ⟨hw_gt, hw_lt, hqw_lo, hqw_hi, hqw_id⟩
+
+lemma branch2_cubic_neg {q w u_min : ℝ} (hq0 : 0 < q)
+    (hw1 : -Real.sqrt (2 * q / 3) ≤ w) (hw2 : w < 0) (hw3 : w ^ 3 - 2 * q * w - q ^ 2 = 0)
+    (humin_gt : w < u_min) (humin_lt0 : u_min < 0) :
+    ∃ δ > 0, ∀ u, u_min ≤ u → u ≤ 0 → u ^ 3 - 2 * q * u - q ^ 2 ≤ -δ := by
+  have hcsq : Real.sqrt (2 * q / 3) ^ 2 = 2 * q / 3 := Real.sq_sqrt (by linarith)
+  have hw_sq : w ^ 2 ≤ 2 * q / 3 := by nlinarith [Real.sqrt_nonneg (2 * q / 3)]
+  have hquad_neg : u_min ^ 2 + u_min * w + w ^ 2 - 2 * q < 0 := by nlinarith
+  set δ := -(u_min - w) * (u_min ^ 2 + u_min * w + w ^ 2 - 2 * q)
+  have hδ : 0 < δ := by simp only [δ]; nlinarith
+  refine ⟨δ, hδ, fun u hu1 hu2 => ?_⟩
+  have hfac : u ^ 3 - 2 * q * u - q ^ 2 = (u - w) * (u ^ 2 + u * w + w ^ 2 - 2 * q) := by
+    linear_combination hw3
+  have h1 : u_min - w ≤ u - w := by linarith
+  have h2 : u ^ 2 + u * w + w ^ 2 - 2 * q ≤ u_min ^ 2 + u_min * w + w ^ 2 - 2 * q := by nlinarith
+  rw [hfac]; simp only [δ]; nlinarith
+
+lemma regionVIII_spZero {q v w ε : ℝ} (hq0 : 0 < q) (hq1 : q < 32 / 27)
+    (hw1 : -Real.sqrt (2 * q / 3) ≤ w) (hw2 : w < 0) (hw3 : w ^ 3 - 2 * q * w - q ^ 2 = 0)
+    (hv1 : -2 < v) (hv2 : v < q / w) (hε : 0 < ε) : HasSPZero q v ε := by
+  obtain ⟨_, hw_lt, hqw_lo, hqw_hi, hqw_id⟩ := branch2_w_bounds hq0 hq1 hw1 hw2 hw3
+  have hv_lt_m1 : v < -1 := by linarith
+  have hv_par_gt : w < v * (v + 2) := by
+    have hdiff : v * (v + 2) - w = (v - q / w) * (v + q / w + 2) := by
+      linear_combination hqw_id
+    nlinarith
+  have hv_par_lt : v * (v + 2) < 0 := by nlinarith
+  -- Construct an SPGraph G with G.HasSer and a nearby v' ∈ (-2, -1) with |v' - v| < ε / 2
+  -- such that G.toTTG.B q v' ≠ 0 and 0 < G.toTTG.A q v' / G.toTTG.B q v'
+  have hex_G : ∃ (v' : ℝ) (G : SPGraph), |v' - v| < ε / 2 ∧ -2 < v' ∧ v' < -1 ∧
+      G.HasSer ∧ G.toTTG.B q v' ≠ 0 ∧ 0 < G.toTTG.A q v' / G.toTTG.B q v' := by
+    by_cases hgt_mid : -q / 2 < v * (v + 2)
+    · let H : SPGraph := .par .edge .edge
+      let G : SPGraph := (SPGraph.ser .edge .edge).subst H
+      have hGS : G.HasSer := SPGraph.subst_hasSer (Or.inl trivial)
+      have hHA : H.toTTG.A q v = v * (v + 2) := by
+        simp only [H, SPGraph.toTTG]
+        rw [(TTG.edge.par_A_B TTG.edge q v).1, (TTG.edge_A_B q v).1, (TTG.edge_A_B q v).2]; ring
+      have hHB : H.toTTG.B q v = 1 := by
+        simp only [H, SPGraph.toTTG]
+        rw [(TTG.edge.par_A_B TTG.edge q v).2, (TTG.edge_A_B q v).2]; ring
+      obtain ⟨c, hc, hGA, hGB⟩ := SPGraph.subst_A_B (SPGraph.ser .edge .edge) H q v
+        (by rw [hHB]; exact one_ne_zero)
+      have hHv : H.toTTG.A q v / H.toTTG.B q v = v * (v + 2) := by rw [hHA, hHB, div_one]
+      rw [hHv] at hGA hGB
+      have hP2A : (SPGraph.ser .edge .edge).toTTG.A q (v * (v + 2)) = (v * (v + 2)) ^ 2 := by
+        simp only [SPGraph.toTTG]; rw [(TTG.edge.ser_A_B TTG.edge q _).1, (TTG.edge_A_B q _).1]; ring
+      have hP2B : (SPGraph.ser .edge .edge).toTTG.B q (v * (v + 2)) = q + 2 * (v * (v + 2)) := by
+        simp only [SPGraph.toTTG]
+        rw [(TTG.edge.ser_A_B TTG.edge q _).2, (TTG.edge_A_B q _).1, (TTG.edge_A_B q _).2]; ring
+      refine ⟨v, G, by simpa using half_pos hε, hv1, hv_lt_m1, hGS, ?_, ?_⟩
+      · change ((SPGraph.ser .edge .edge).subst H).toTTG.B q v ≠ 0
+        rw [hGB, hP2B]; exact mul_ne_zero hc (by linarith)
+      · change 0 < ((SPGraph.ser .edge .edge).subst H).toTTG.A q v /
+          ((SPGraph.ser .edge .edge).subst H).toTTG.B q v
+        rw [hGA, hGB, mul_div_mul_left _ _ hc, hP2A, hP2B]
+        exact div_pos (sq_pos_of_neg hv_par_lt) (by linarith)
+    · set u_min := (w + v * (v + 2)) / 2
+      have humin_gt_w : w < u_min := by simp only [u_min]; linarith
+      have humin_lt : u_min < v * (v + 2) := by simp only [u_min]; linarith
+      have humin_half : u_min < -q / 2 := by linarith
+      obtain ⟨δ, hδ, hP⟩ := branch2_cubic_neg hq0 hw1 hw2 hw3 humin_gt_w (by linarith)
+      have hcont : ContinuousAt (fun x : ℝ => x * (x + 2)) v :=
+        continuousAt_id.mul (continuousAt_id.add continuousAt_const)
+      have hev := hcont.eventually (Ioo_mem_nhds humin_lt hv_par_lt)
+      rcases Metric.eventually_nhds_iff.mp hev with ⟨r0, hr0, hr0_spec⟩
+      set r := min (ε / 2) (min r0 (min ((v + 2) / 2) ((-1 - v) / 2)))
+      have hr : 0 < r := lt_min (half_pos hε) (lt_min hr0 (lt_min (by linarith) (by linarith)))
+      let H : SPGraph := .par .edge .edge
+      have hH_range : ∀ v', |v' - v| < r →
+          H.toTTG.B q v' ≠ 0 ∧ u_min < H.toTTG.A q v' / H.toTTG.B q v' ∧
+            H.toTTG.A q v' / H.toTTG.B q v' < 0 := by
+        intro v' hv'
+        have hHA : H.toTTG.A q v' = v' * (v' + 2) := by
+          simp only [H, SPGraph.toTTG]
+          rw [(TTG.edge.par_A_B TTG.edge q v').1, (TTG.edge_A_B q v').1, (TTG.edge_A_B q v').2]; ring
+        have hHB : H.toTTG.B q v' = 1 := by
+          simp only [H, SPGraph.toTTG]
+          rw [(TTG.edge.par_A_B TTG.edge q v').2, (TTG.edge_A_B q v').2]; ring
+        rw [hHA, hHB, div_one]
+        have hr0' : dist v' v < r0 := by
+          rw [Real.dist_eq]
+          exact lt_of_lt_of_le hv' (le_trans (min_le_right _ _) (min_le_left _ _))
+        have hmem := hr0_spec hr0'
+        exact ⟨one_ne_zero, hmem.1, hmem.2⟩
+      obtain ⟨v', G, hv'_close, hGS, hGBne, hGr⟩ :=
+        diamond_escape hq0 hδ humin_half hP H hr hH_range
+      have hv'1 : -2 < v' := by
+        have h1 : |v' - v| < (v + 2) / 2 :=
+          lt_of_lt_of_le hv'_close (le_trans (min_le_right _ _) (le_trans (min_le_right _ _) (min_le_left _ _)))
+        linarith [(abs_lt.mp h1).1]
+      have hv'2 : v' < -1 := by
+        have h2 : |v' - v| < (-1 - v) / 2 :=
+          lt_of_lt_of_le hv'_close (le_trans (min_le_right _ _) (le_trans (min_le_right _ _) (min_le_right _ _)))
+        linarith [(abs_lt.mp h2).2]
+      exact ⟨v', G, lt_of_lt_of_le hv'_close (min_le_left _ _), hv'1, hv'2, hGS, hGBne, hGr⟩
+  rcases hex_G with ⟨v', G, hv'_close, hv'1, hv'2, hGS, hGBne, hGr⟩
+  by_cases hq_eq1 : q = 1
+  · -- Perturb q slightly away from 1 using continuity of G.A and G.B in q
+    have hcontA : ContinuousAt (fun t => G.toTTG.A t v') q := (G.toTTG.A_B_continuous v').1.continuousAt
+    have hcontB : ContinuousAt (fun t => G.toTTG.B t v') q := (G.toTTG.A_B_continuous v').2.continuousAt
+    have hev := (hcontB.eventually_ne hGBne).and ((hcontA.div hcontB hGBne).eventually (Ioi_mem_nhds hGr))
+    rcases Metric.eventually_nhds_iff.mp hev with ⟨δ0, hδ0, hδ0_spec⟩
+    set q1 := q - min (ε / 4) (min (δ0 / 2) (1 / 2))
+    have hstep : 0 < min (ε / 4) (min (δ0 / 2) (1 / 2)) :=
+      lt_min (by linarith) (lt_min (half_pos hδ0) (by norm_num))
+    have hq1_dist : dist q1 q < δ0 := by
+      rw [Real.dist_eq, abs_of_neg (by simp only [q1]; linarith)]
+      have : min (ε / 4) (min (δ0 / 2) (1 / 2)) ≤ δ0 / 2 :=
+        le_trans (min_le_right _ _) (min_le_left _ _)
+      simp only [q1]; linarith
+    have hq1_spec := hδ0_spec hq1_dist
+    have hq1_close : |q1 - q| < ε / 2 := by
+      rw [abs_of_neg (by simp only [q1]; linarith)]
+      have : min (ε / 4) (min (δ0 / 2) (1 / 2)) ≤ ε / 4 := min_le_left _ _
+      simp only [q1]; linarith
+    have hq1_pos : 0 < q1 := by
+      have : min (ε / 4) (min (δ0 / 2) (1 / 2)) ≤ 1 / 2 :=
+        le_trans (min_le_right _ _) (min_le_right _ _)
+      simp only [q1]; linarith
+    have hq1_ne1 : q1 ≠ 1 := by simp only [q1]; linarith
+    have hsp := hasSPZero_of_hasSer (ne_of_gt hq1_pos) hq1_ne1 (by linarith) (half_pos hε)
+      G hGS hq1_spec.1 (Or.inr (Or.inr (Or.inl ⟨hv'1, hv'2, hq1_spec.2⟩)))
+    exact hsp.of_shift hq1_close hv'_close
+  · have hsp := hasSPZero_of_hasSer (ne_of_gt hq0) hq_eq1 (by linarith) (half_pos hε)
+      G hGS hGBne (Or.inr (Or.inr (Or.inl ⟨hv'1, hv'2, hGr⟩)))
+    exact hsp.of_shift (by simp [half_pos hε]) hv'_close
+
+lemma branch2a_spZero {q v w ε : ℝ} (hq0 : 0 < q) (hq1 : q < 32 / 27)
+    (hw1 : -Real.sqrt (2 * q / 3) ≤ w) (hw2 : w < 0) (hw3 : w ^ 3 - 2 * q * w - q ^ 2 = 0)
+    (hv : v < q / w) (hε : 0 < ε) : HasSPZero q v ε := by
+  by_cases hv_lt : v < -2
+  · by_cases hq_lt1 : q < 1
+    · exact regionII_spZero hq0 hq_lt1 hv_lt hε
+    · by_cases hq_gt1 : 1 < q
+      · exact regionIII_spZero hq_gt1 (by linarith) hv_lt hε
+      · have hq_eq1 : q = 1 := by linarith
+        set q1 := 1 - min (ε / 4) (1 / 2)
+        have hq1_pos : 0 < q1 := by simp only [q1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+        have hq1_lt1 : q1 < 1 := by simp only [q1]; linarith [lt_min (show (0 : ℝ) < ε / 4 by linarith) (by norm_num : (0 : ℝ) < 1 / 2)]
+        have hq1_close : |q1 - q| < ε / 2 := by
+          rw [hq_eq1, abs_of_neg (by linarith)]
+          simp only [q1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+        exact (regionII_spZero hq1_pos hq1_lt1 hv_lt (half_pos hε)).of_shift hq1_close
+          (by simp [half_pos hε])
+  · by_cases hv_gt : -2 < v
+    · exact regionVIII_spZero hq0 hq1 hw1 hw2 hw3 hv_gt hv hε
+    · have hv_eq : v = -2 := by linarith
+      set v1 := -2 - ε / 4
+      have hv1_lt : v1 < -2 := by simp only [v1]; linarith
+      have hv1_close : |v1 - v| < ε / 2 := by
+        rw [hv_eq, abs_of_neg (by simp only [v1]; linarith)]; simp only [v1]; linarith
+      by_cases hq_lt1 : q < 1
+      · exact (regionII_spZero hq0 hq_lt1 hv1_lt (half_pos hε)).of_shift (by simp [half_pos hε]) hv1_close
+      · by_cases hq_gt1 : 1 < q
+        · exact (regionIII_spZero hq_gt1 (by linarith) hv1_lt (half_pos hε)).of_shift
+            (by simp [half_pos hε]) hv1_close
+        · have hq_eq1 : q = 1 := by linarith
+          set q1 := 1 - min (ε / 4) (1 / 2)
+          have hq1_pos : 0 < q1 := by simp only [q1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+          have hq1_lt1 : q1 < 1 := by simp only [q1]; linarith [lt_min (show (0 : ℝ) < ε / 4 by linarith) (by norm_num : (0 : ℝ) < 1 / 2)]
+          have hq1_close : |q1 - q| < ε / 2 := by
+            rw [hq_eq1, abs_of_neg (by linarith)]
+            simp only [q1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+          exact (regionII_spZero hq1_pos hq1_lt1 hv1_lt (half_pos hε)).of_shift hq1_close hv1_close
+
+lemma branch3_lt2_spZero {q v ε : ℝ} (hq1 : 32 / 27 < q) (hq2 : q < 2)
+    (hv : v < -1) (hε : 0 < ε) : HasSPZero q v ε := by
+  by_cases hv_lt : v < -2
+  · exact regionIII_spZero (by linarith) hq2 hv_lt hε
+  · by_cases hv_gt : -2 < v
+    · exact regionIX_spZero hq1 hq2 hv_gt hv hε
+    · have hv_eq : v = -2 := by linarith
+      set v1 := -2 - ε / 4
+      have hv1_close : |v1 - v| < ε / 2 := by
+        rw [hv_eq, abs_of_neg (by simp only [v1]; linarith)]; simp only [v1]; linarith
+      exact (regionIII_spZero (by linarith) hq2 (by simp only [v1]; linarith) (half_pos hε)).of_shift
+        (by simp [half_pos hε]) hv1_close
+
+lemma branch3_gt2_zero {q v ε : ℝ} (hq2 : 2 < q) (hq4 : q < 4) (hq3 : q ≠ 3)
+    (hv0 : v < 0) (hε : 0 < ε) : HasZero q v ε := by
+  have hni : ∀ k : ℕ, q ≠ (k : ℝ) := by
+    intro k hk
+    have hk_gt : 2 < k := by exact_mod_cast (hk ▸ hq2)
+    have hk_lt : k < 4 := by exact_mod_cast (hk ▸ hq4)
+    have hk3 : k = 3 := by omega
+    exact hq3 (by rw [hk, hk3]; norm_num)
+  by_cases h1 : v < -q
+  · exact regionIV_zero hq2 hq4 hq3 h1 hε
+  · by_cases h2 : v = -q
+    · set v1 := -q - ε / 4
+      have hv1_close : |v1 - v| < ε / 2 := by
+        rw [h2, abs_of_neg (by simp only [v1]; linarith)]; simp only [v1]; linarith
+      exact (regionIV_zero hq2 hq4 hq3 (by simp only [v1]; linarith) (half_pos hε)).of_shift
+        (by simp [half_pos hε]) hv1_close
+    · have hv_gt_mq : -q < v := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h2)
+      by_cases h3 : v < -2
+      · exact (regionV_spZero hq2 hv_gt_mq h3 hε).to_hasZero
+      · by_cases h4 : v = -2
+        · set v1 := -2 - min (ε / 4) ((q - 2) / 2)
+          have hstep : 0 < min (ε / 4) ((q - 2) / 2) := lt_min (by linarith) (by linarith)
+          have hv1_close : |v1 - v| < ε / 2 := by
+            rw [h4, abs_of_neg (by simp only [v1]; linarith)]
+            simp only [v1]; linarith [min_le_left (ε / 4) ((q - 2) / 2)]
+          have hv1_lo : -q < v1 := by
+            simp only [v1]; linarith [min_le_right (ε / 4) ((q - 2) / 2)]
+          exact (regionV_spZero hq2 hv1_lo (by simp only [v1]; linarith) (half_pos hε)).to_hasZero.of_shift
+            (by simp [half_pos hε]) hv1_close
+        · have hv_gt_m2 : -2 < v := lt_of_le_of_ne (not_lt.mp h3) (Ne.symm h4)
+          by_cases h5 : v < -1
+          · by_cases h6 : 0 < q + 2 * v
+            · exact (path2_spZero (by linarith) (by linarith) hv_gt_m2 h5 h6 hε).to_hasZero
+            · by_cases h7 : q + 2 * v < 0
+              · exact (regionVI_spZero hq2 hv_gt_m2 h5 h7 hε).to_hasZero
+              · have hv_mid : v = -q / 2 := by linarith
+                set v1 := -q / 2 + min (ε / 4) ((q / 2 - 1) / 2)
+                have hstep : 0 < min (ε / 4) ((q / 2 - 1) / 2) := lt_min (by linarith) (by linarith)
+                have hv1_close : |v1 - v| < ε / 2 := by
+                  rw [hv_mid, abs_of_pos (by simp only [v1]; linarith)]
+                  simp only [v1]; linarith [min_le_left (ε / 4) ((q / 2 - 1) / 2)]
+                have hv1_hi : v1 < -1 := by
+                  simp only [v1]; linarith [min_le_right (ε / 4) ((q / 2 - 1) / 2)]
+                exact (path2_spZero (q := q) (v := v1) (by linarith) (by linarith)
+                  (by simp only [v1]; linarith) hv1_hi (by simp only [v1]; linarith)
+                  (half_pos hε)).to_hasZero.of_shift (by simp [half_pos hε]) hv1_close
+          · by_cases h8 : v = -1
+            · set v1 := -1 + min (ε / 4) (1 / 2)
+              have hstep : 0 < min (ε / 4) (1 / 2 : ℝ) := lt_min (by linarith) (by norm_num)
+              have hv1_close : |v1 - v| < ε / 2 := by
+                rw [h8, abs_of_pos (by simp only [v1]; linarith)]
+                simp only [v1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+              have hv1_hi : v1 < 0 := by
+                simp only [v1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+              exact (regionVII_zero hq2 hni (by simp only [v1]; linarith) hv1_hi (half_pos hε)).of_shift
+                (by simp [half_pos hε]) hv1_close
+            · have hv_gt_m1 : -1 < v := lt_of_le_of_ne (not_lt.mp h5) (Ne.symm h8)
+              exact regionVII_zero hq2 hni hv_gt_m1 hv0 hε
+
+lemma branch3_zero {q v ε : ℝ} (hq1 : 32 / 27 < q) (hq4 : q < 4) (hv0 : v < 0) (hε : 0 < ε) :
+    HasZero q v ε := by
+  by_cases hq_lt2 : q < 2
+  · by_cases hv_lt1 : v < -1
+    · exact (branch3_lt2_spZero hq1 hq_lt2 hv_lt1 hε).to_hasZero
+    · by_cases hv_gt1 : -1 < v
+      · have hqv : q / v < -1 := by rw [div_lt_iff_of_neg hv0]; linarith
+        exact dual_of_hasSPZero (by linarith) (by linarith) hε fun δ hδ =>
+          branch3_lt2_spZero hq1 hq_lt2 hqv hδ
+      · have hv_eq1 : v = -1 := by linarith
+        set v1 := -1 - ε / 4
+        have hv1_close : |v1 - v| < ε / 2 := by
+          rw [hv_eq1, abs_of_neg (by simp only [v1]; linarith)]; simp only [v1]; linarith
+        exact (branch3_lt2_spZero hq1 hq_lt2 (by simp only [v1]; linarith) (half_pos hε)).to_hasZero.of_shift
+          (by simp [half_pos hε]) hv1_close
+  · by_cases hq_gt2 : 2 < q
+    · by_cases hq3 : q = 3
+      · set q1 := 3 + min (ε / 4) (1 / 2)
+        have hstep : 0 < min (ε / 4) (1 / 2 : ℝ) := lt_min (by linarith) (by norm_num)
+        have hq1_close : |q1 - q| < ε / 2 := by
+          rw [hq3, abs_of_pos (by simp only [q1]; linarith)]
+          simp only [q1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+        have hq1_lt4 : q1 < 4 := by
+          simp only [q1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+        exact (branch3_gt2_zero (by simp only [q1]; linarith) hq1_lt4 (by simp only [q1]; linarith)
+          hv0 (half_pos hε)).of_shift hq1_close (by simp [half_pos hε])
+      · exact branch3_gt2_zero hq_gt2 hq4 hq3 hv0 hε
+    · have hq_eq2 : q = 2 := by linarith
+      set q1 := 2 + min (ε / 4) (1 / 2)
+      have hstep : 0 < min (ε / 4) (1 / 2 : ℝ) := lt_min (by linarith) (by norm_num)
+      have hq1_close : |q1 - q| < ε / 2 := by
+        rw [hq_eq2, abs_of_pos (by simp only [q1]; linarith)]
+        simp only [q1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+      have hq1_lt3 : q1 < 3 := by
+        simp only [q1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+      exact (branch3_gt2_zero (by simp only [q1]; linarith) (by linarith) (by linarith)
+        hv0 (half_pos hε)).of_shift hq1_close (by simp [half_pos hε])
+
+lemma branch4_nonint_zero {q v ε : ℝ} (hq4 : 4 < q) (hni : ∀ k : ℕ, q ≠ (k : ℝ))
+    (hv1 : -q < v) (hv0 : v < 0) (hε : 0 < ε) : HasZero q v ε := by
+  by_cases h1 : v < -2
+  · exact (regionV_spZero (by linarith) hv1 h1 hε).to_hasZero
+  · by_cases h2 : v = -2
+    · set v1 := -2 - min (ε / 4) 1
+      have hstep : 0 < min (ε / 4) (1 : ℝ) := lt_min (by linarith) one_pos
+      have hv1_close : |v1 - v| < ε / 2 := by
+        rw [h2, abs_of_neg (by simp only [v1]; linarith)]
+        simp only [v1]; linarith [min_le_left (ε / 4) (1 : ℝ)]
+      have hv1_lo : -q < v1 := by simp only [v1]; linarith [min_le_right (ε / 4) (1 : ℝ)]
+      exact (regionV_spZero (by linarith) hv1_lo (by simp only [v1]; linarith)
+        (half_pos hε)).to_hasZero.of_shift (by simp [half_pos hε]) hv1_close
+    · have hv_gt_m2 : -2 < v := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h2)
+      by_cases h3 : v < -1
+      · exact (path2_spZero (by linarith) (by linarith) hv_gt_m2 h3 (by linarith) hε).to_hasZero
+      · by_cases h4 : v = -1
+        · set v1 := -1 + min (ε / 4) (1 / 2)
+          have hstep : 0 < min (ε / 4) (1 / 2 : ℝ) := lt_min (by linarith) (by norm_num)
+          have hv1_close : |v1 - v| < ε / 2 := by
+            rw [h4, abs_of_pos (by simp only [v1]; linarith)]
+            simp only [v1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+          have hv1_hi : v1 < 0 := by simp only [v1]; linarith [min_le_right (ε / 4) (1 / 2 : ℝ)]
+          exact (regionVII_zero (by linarith) hni (by simp only [v1]; linarith) hv1_hi
+            (half_pos hε)).of_shift (by simp [half_pos hε]) hv1_close
+        · have hv_gt_m1 : -1 < v := lt_of_le_of_ne (not_lt.mp h3) (Ne.symm h4)
+          exact regionVII_zero (by linarith) hni hv_gt_m1 hv0 hε
+
+theorem part2 :
+    ∀ q v : ℝ, DensityRegion q v → ∀ ε : ℝ, 0 < ε →
+      ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
+        |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧
+          randomCluster a b q' v' = 0 := by
+  intro q v hreg ε hε
+  change HasZero q v ε
+  rcases hreg with ⟨hq, hv⟩ | ⟨hq0, hq1, w, hw1, hw2, hw3, hv⟩ | ⟨hq1, hq4, hv0⟩ | ⟨hq4, hv1, hv0⟩
+  · -- Branch 1: q < 0 ∧ (v < -2 ∨ (0 < v ∧ v < -q / 2))
+    rcases hv with hv_lt | ⟨hv_pos, hv_hi⟩
+    · exact (regionI_spZero hq hv_lt hε).to_hasZero
+    · have hqv : q / v < -2 := by rw [div_lt_iff₀ hv_pos]; linarith
+      exact dual_of_hasSPZero (by linarith) (by linarith) hε fun δ hδ =>
+        regionI_spZero hq hqv hδ
+  · -- Branch 2: 0 < q ≤ 32 / 27
+    by_cases hq_lt : q < 32 / 27
+    · rcases hv with hv_lt | ⟨hv_gt, hv_neg⟩
+      · exact (branch2a_spZero hq0 hq_lt hw1 hw2 hw3 hv_lt hε).to_hasZero
+      · have hqv : q / v < q / w := by
+          have hdiff : q / w - q / v = q * (v - w) / (w * v) := by
+            field_simp [ne_of_lt hw2, ne_of_lt hv_neg]
+          have hpos : 0 < q * (v - w) / (w * v) :=
+            div_pos (mul_pos hq0 (by linarith)) (mul_pos_of_neg_of_neg hw2 hv_neg)
           linarith
-      obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ :=
-        region_VIII_IX (half_pos hε) hq₁_0 hq₁_2 hq₁_ne1 hc hv₁_2 hv₁_1 hcub_all N hN hv₁_good
-      refine ⟨n, m, a, b, q', v₁, ?_, hv₁_dist, hq'0, by linarith, hz⟩
-      have := abs_add_le (q' - q₁) (q₁ - q)
-      rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-      linarith
-  · -- w < v < 0: strict open conditions -√(2q/3) < v < 0 and v^3 - 2qv - q^2 < 0!
-    have hcub_v : v ^ 3 - 2 * q * v - q ^ 2 < 0 := by
-      have hdec := cubic_decreasing_on_neg_sqrt hq0 hw_lo hgt_w (le_of_lt hv_neg)
-      linarith
-    have hcont_q1 : ContinuousAt (fun x => -Real.sqrt (2 * x / 3)) q :=
-      (Real.continuous_sqrt.comp (continuous_const.mul continuous_id |>.div_const 3)).neg.continuousAt
-    have hcont_q2 : ContinuousAt (fun x => v ^ 3 - 2 * x * v - x ^ 2) q :=
-      ((continuous_const.sub ((continuous_const.mul continuous_id).mul continuous_const)).sub (continuous_pow 2)).continuousAt
-    have hopen_q : ∀ᶠ x in nhds q,
-        |x - q| < ε / 2 ∧ 0 < x ∧ x < 2 ∧ -x < v ∧ -Real.sqrt (2 * x / 3) < v ∧
-        v ^ 3 - 2 * x * v - x ^ 2 < 0 := by
-      have e1 : ∀ᶠ x in nhds q, |x - q| < ε / 2 := Metric.ball_mem_nhds q (half_pos hε)
-      have e2 : ∀ᶠ x in nhds q, 0 < x := isOpen_Ioi.mem_nhds hq0
-      have e3 : ∀ᶠ x in nhds q, x < 2 := isOpen_Iio.mem_nhds (by linarith : q < 2)
-      have e4 : ∀ᶠ x in nhds q, -x < v :=
-        continuous_neg.continuousAt.eventually (isOpen_Iio.mem_nhds (lt_trans hw_gt_negq hgt_w))
-      have e5 : ∀ᶠ x in nhds q, -Real.sqrt (2 * x / 3) < v :=
-        hcont_q1.eventually (isOpen_Iio.mem_nhds (lt_of_le_of_lt hw_lo hgt_w))
-      have e6 : ∀ᶠ x in nhds q, v ^ 3 - 2 * x * v - x ^ 2 < 0 :=
-        hcont_q2.eventually (isOpen_Iio.mem_nhds hcub_v)
-      filter_upwards [e1, e2, e3, e4, e5, e6] with x p1 p2' p3 p4 p5 p6
-      exact ⟨p1, p2', p3, p4, p5, p6⟩
-    rw [Metric.eventually_nhds_iff] at hopen_q
-    obtain ⟨δq, hδq, hball_q⟩ := hopen_q
-    obtain ⟨q₁, hq₁_mem, hq₁_ne1⟩ :=
-      (Set.Ioo_infinite (show q - δq / 2 < q + δq / 2 by linarith)).exists_notMem_finite
-        (Set.finite_singleton (1 : ℝ))
-    have hq₁_ball : dist q₁ q < δq := by
-      rw [Real.dist_eq, abs_lt]; constructor <;> linarith [hq₁_mem.1, hq₁_mem.2]
-    obtain ⟨hq₁_dist, hq₁_0, hq₁_2, hq₁_negq, hq₁_sqrt, hq₁_cub⟩ := hball_q hq₁_ball
-    let c := -(v ^ 3 - 2 * q₁ * v - q₁ ^ 2) / 2
-    have hc : 0 < c := by dsimp [c]; linarith
-    let N := Nat.ceil (8 / (q₁ * c)) + 2
-    have hN : 8 / (q₁ * c) < (N : ℝ) := by dsimp [N]; push_cast; linarith [Nat.le_ceil (8 / (q₁ * c))]
-    have hopen_v : ∀ᶠ u in nhds v,
-        |u - v| < ε ∧ -q₁ < u ∧ -1 < u ∧ u < 0 ∧ -Real.sqrt (2 * q₁ / 3) < u ∧
-        u ^ 3 - 2 * q₁ * u - q₁ ^ 2 < -c := by
-      have e1 : ∀ᶠ u in nhds v, |u - v| < ε := Metric.ball_mem_nhds v hε
-      have e2 : ∀ᶠ u in nhds v, -q₁ < u := isOpen_Ioi.mem_nhds hq₁_negq
-      have e3 : ∀ᶠ u in nhds v, -1 < u := isOpen_Ioi.mem_nhds (lt_trans hw_gt_neg1 hgt_w)
-      have e4 : ∀ᶠ u in nhds v, u < 0 := isOpen_Iio.mem_nhds hv_neg
-      have e5 : ∀ᶠ u in nhds v, -Real.sqrt (2 * q₁ / 3) < u := isOpen_Ioi.mem_nhds hq₁_sqrt
-      have hcont_c3 : Continuous (fun u => u ^ 3 - 2 * q₁ * u - q₁ ^ 2) :=
-        ((continuous_pow 3).sub (continuous_const.mul continuous_id)).sub continuous_const
-      have e6 : ∀ᶠ u in nhds v, u ^ 3 - 2 * q₁ * u - q₁ ^ 2 < -c :=
-        hcont_c3.continuousAt.eventually (isOpen_Iio.mem_nhds (show v ^ 3 - 2 * q₁ * v - q₁ ^ 2 < -c by dsimp [c]; linarith))
-      filter_upwards [e1, e2, e3, e4, e5, e6] with u p1 p2' p3 p4 p5 p6
-      exact ⟨p1, p2', p3, p4, p5, p6⟩
-    rw [Metric.eventually_nhds_iff] at hopen_v
-    obtain ⟨δv, hδv, hball_v⟩ := hopen_v
-    have hfin_v : ({-q₁ / 2} ∪ badSet q₁ N : Set ℝ).Finite :=
-      (Set.finite_singleton _).union (badSet_finite q₁ N)
-    obtain ⟨v₁, hv₁_mem, hv₁_good⟩ :=
-      (Set.Ioo_infinite (show v - δv / 2 < v + δv / 2 by linarith)).exists_notMem_finite hfin_v
-    have hv₁_ball : dist v₁ v < δv := by
-      rw [Real.dist_eq, abs_lt]; constructor <;> linarith [hv₁_mem.1, hv₁_mem.2]
-    obtain ⟨hv₁_dist, hv₁_negq, hv₁_neg1, hv₁_0, hv₁_sqrt, hv₁_cub⟩ := hball_v hv₁_ball
-    have hv₁_neh : v₁ ≠ -q₁ / 2 := fun h => hv₁_good (Or.inl h)
-    have hv₁_nb : v₁ ∉ badSet q₁ N := fun h => hv₁_good (Or.inr h)
-    have hlift : (∃ (n m : ℕ) (a b : Fin m → Fin n) (q' : ℝ), |q' - q₁| < ε / 2 ∧ q' ≠ 0 ∧ randomCluster a b q' v₁ = 0) →
-        ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ), |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧ randomCluster a b q' v' = 0 := by
-      rintro ⟨n, m, a, b, q', hq', hq'0, hz⟩
-      refine ⟨n, m, a, b, q', v₁, ?_, hv₁_dist, hq'0, ne_of_lt hv₁_0, hz⟩
-      have := abs_add_le (q' - q₁) (q₁ - q)
-      rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-      linarith
-    apply hlift
-    rcases lt_or_gt_of_ne hv₁_neh with hlth | hgth
-    · have hcub_all : ∀ t ∈ Set.Icc v₁ (-q₁ / 2), t ^ 3 - 2 * q₁ * t - q₁ ^ 2 ≤ -c := by
-        intro t ⟨ht1, ht2⟩
-        rcases eq_or_lt_of_le ht1 with rfl | hlt
-        · exact le_of_lt hv₁_cub
-        · have hdec := cubic_decreasing_on_neg_sqrt hq₁_0 (le_of_lt hv₁_sqrt) hlt (by linarith)
+        exact dual_of_hasSPZero (by linarith) (by linarith) hε fun δ hδ =>
+          branch2a_spZero hq0 hq_lt hw1 hw2 hw3 hqv hδ
+    · have hq_eq : q = 32 / 27 := by linarith
+      have hv0 : v < 0 := by
+        rcases hv with hv_lt | ⟨_, hv_neg⟩
+        · have : q / w < 0 := div_neg_of_pos_of_neg hq0 hw2
           linarith
-      exact region_VIII_IX_star (half_pos hε) hq₁_0 hq₁_2 hq₁_ne1 hc hv₁_negq hv₁_neg1 hlth hcub_all N hN hv₁_nb
-    · exact region_II_III_star (half_pos hε) hq₁_0 hq₁_2 hq₁_ne1 hgth hv₁_0
+        · exact hv_neg
+      set q1 := 32 / 27 + min (ε / 4) 1
+      have hstep : 0 < min (ε / 4) (1 : ℝ) := lt_min (by linarith) one_pos
+      have hq1_close : |q1 - q| < ε / 2 := by
+        rw [hq_eq, abs_of_pos (by simp only [q1]; linarith)]
+        simp only [q1]; linarith [min_le_left (ε / 4) (1 : ℝ)]
+      have hq1_lt4 : q1 < 4 := by simp only [q1]; linarith [min_le_right (ε / 4) (1 : ℝ)]
+      exact (branch3_zero (by simp only [q1]; linarith) hq1_lt4 hv0 (half_pos hε)).of_shift
+        hq1_close (by simp [half_pos hε])
+  · -- Branch 3: 32 / 27 < q < 4 ∧ v < 0
+    exact branch3_zero hq1 hq4 hv0 hε
+  · -- Branch 4: 4 < q ∧ -q < v < 0
+    by_cases hni : ∀ k : ℕ, q ≠ (k : ℝ)
+    · exact branch4_nonint_zero hq4 hni hv1 hv0 hε
+    · push Not at hni
+      rcases hni with ⟨k0, hk0⟩
+      set q1 := q + min (ε / 4) (1 / 2)
+      have hstep : 0 < min (ε / 4) (1 / 2 : ℝ) := lt_min (by linarith) (by norm_num)
+      have hq1_close : |q1 - q| < ε / 2 := by
+        rw [abs_of_pos (by simp only [q1]; linarith)]
+        simp only [q1]; linarith [min_le_left (ε / 4) (1 / 2 : ℝ)]
+      have hni1 : ∀ k : ℕ, q1 ≠ (k : ℝ) := by
+        intro k hk
+        have hstep_le : min (ε / 4) (1 / 2 : ℝ) ≤ 1 / 2 := min_le_right _ _
+        have hlt1 : (k0 : ℝ) < (k : ℝ) := by simp only [q1] at hk; linarith
+        have hlt2 : (k : ℝ) < (k0 : ℝ) + 1 := by simp only [q1] at hk; linarith
+        have hk1 : k0 < k := by exact_mod_cast hlt1
+        have hk2 : k < k0 + 1 := by exact_mod_cast hlt2
+        omega
+      exact (branch4_nonint_zero (by simp only [q1]; linarith) hni1 (by simp only [q1]; linarith)
+        hv0 (half_pos hε)).of_shift hq1_close (by simp [half_pos hε])
 
-theorem part2 (q v : ℝ) (hreg : DensityRegion q v) (ε : ℝ) (hε : 0 < ε) :
-    ∃ (n m : ℕ) (a b : Fin m → Fin n) (q' v' : ℝ),
-      |q' - q| < ε ∧ |v' - v| < ε ∧ q' ≠ 0 ∧ v' ≠ 0 ∧
-        randomCluster a b q' v' = 0 := by
-  rcases hreg with ⟨hq, hv | ⟨hv0, hv1⟩⟩ | ⟨hq0, hqle, w, hw1, hw2, hw3, hv⟩ | ⟨hq1, hq2, hv⟩ | ⟨hq4, hv1, hv0⟩
-  · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_I hε hq hv
-    exact ⟨n, m, a, b, q', v, hq', by simp [hε], hq'0, by linarith, hz⟩
-  · obtain ⟨n, m, a, b, q', hq', hq'0, hz⟩ := region_I_star hε hq hv0 hv1
-    exact ⟨n, m, a, b, q', v, hq', by simp [hε], hq'0, ne_of_gt hv0, hz⟩
-  · exact region_0_to_32_27 hε hq0 hqle w hw1 hw2 hw3 hv
-  · by_cases hq_lt2 : q < 2
-    · exact region_32_27_to_2 hε hq1 hq_lt2 hv
-    · by_cases hq_gt2 : 2 < q
-      · exact region_2_to_4 hε hq_gt2 hq2 hv
-      · -- q = 2: perturb q slightly upward into (2, 4)
-        have hq_eq : q = 2 := by linarith
-        let q₁ := 2 + min (ε / 2) 1
-        have hq₁_2 : 2 < q₁ := by dsimp [q₁]; linarith [lt_min (half_pos hε) zero_lt_one]
-        have hq₁_4 : q₁ < 4 := by dsimp [q₁]; linarith [min_le_right (ε / 2) 1]
-        obtain ⟨n, m, a, b, q', v', hq', hv', hq'0, hv'0, hz⟩ := region_2_to_4 (half_pos hε) hq₁_2 hq₁_4 hv
-        refine ⟨n, m, a, b, q', v', ?_, lt_trans hv' (half_lt_self hε), hq'0, hv'0, hz⟩
-        have h1 : |q₁ - q| ≤ ε / 2 := by
-          rw [hq_eq]; dsimp [q₁]; rw [add_sub_cancel_left, abs_of_pos (lt_min (half_pos hε) zero_lt_one)]
-          exact min_le_left _ _
-        have := abs_add_le (q' - q₁) (q₁ - q)
-        rw [show q' - q₁ + (q₁ - q) = q' - q by ring] at this
-        linarith
-  · exact region_gt_4 hε hq4 hv1 hv0
-
-end
-
-end OMA.Proof_mo_222201
+end Mo222201
 
 theorem OMA.solution : type_of% @OMA.S_mo_222201.main :=
-  ⟨OMA.Proof_mo_222201.part1, OMA.Proof_mo_222201.part2⟩
+  ⟨Mo222201.part1, Mo222201.part2⟩

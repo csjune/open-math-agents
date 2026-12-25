@@ -1,35 +1,29 @@
 import OMAStatements.S_mo_448742
-import Mathlib
 
 open OMA.S_mo_448742
 
 theorem OMA.solution : type_of% @OMA.S_mo_448742.main := by
-  classical
-  intro E I _ _ hi D r hex
-  let i := Classical.choice hi
-  let P : Submodule ℂ D := { carrier := {u | ∀ j, r u j = r u i}
-                             zero_mem' := by simp
-                             add_mem' := by intro a b ha hb j; simpa using congrArg₂ (· + ·) (ha j) (hb j)
-                             smul_mem' := by intro c a ha j; simpa using congrArg (c • ·) (ha j) }
-  let m := sInf (cutoffNorm r)
-  obtain ⟨a, ha⟩ := hex
-  have hm : 0 ≤ m := le_csInf ⟨‖a‖, a, ha, rfl⟩ (by rintro t ⟨u, _, rfl⟩; exact norm_nonneg _)
-  let f : P →ₗ[ℂ] ℂ := (m : ℂ) • (((LinearMap.proj i).comp r).comp P.subtype)
-  have hf (v : P) : ‖f v‖ ≤ 1 * ‖v‖ := by
-    change ‖(m : ℂ) * r v.val i‖ ≤ _
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hm, one_mul]
-    by_cases h : r v.val i = 0
-    · simp [h]
-    have hv : ∀ j, r v.val j = r v.val i := v.property
-    have hb : m ≤ ‖(r v.val i)⁻¹ • v.val‖ := csInf_le (a := ‖(r v.val i)⁻¹ • v.val‖) (s := cutoffNorm r) ⟨0, by rintro t ⟨u, _, rfl⟩; exact norm_nonneg _⟩ ⟨(r v.val i)⁻¹ • v.val, by intro j; simp [hv j, h], rfl⟩
-    rw [norm_smul, norm_inv] at hb
-    exact (le_div_iff₀ (norm_pos_iff.mpr h)).mp (by simpa [div_eq_inv_mul] using hb)
-  let g := f.mkContinuous 1 hf
-  obtain ⟨k, hk, hkn⟩ := exists_extension_norm_eq P g
-  obtain ⟨L, hL, hn⟩ := exists_extension_norm_eq D k
-  refine ⟨L, hn.trans_le (hkn.trans_le (f.mkContinuous_norm_le zero_le_one hf)), ?_⟩
-  intro u hu
-  let v : P := ⟨u, fun j => (hu j).trans (hu i).symm⟩
-  rw [hL, show k u = g v from hk v]
-  change (m : ℂ) * r u i = _
-  simp [hu, m]
+  intro E I _ _ _ D r ⟨u₀, hu₀⟩
+  let K : Submodule ℂ E := (LinearMap.ker r).map D.subtype
+  obtain ⟨g, hg, hgu₀⟩ := exists_dual_vector'' ℂ (K.mkQL u₀)
+  have hmk : ∀ u : D, (∀ i, r u i = 1) → K.mkQL u = K.mkQL u₀ := fun u hu =>
+    (Submodule.Quotient.eq K).mpr ⟨u - u₀, by ext i; simp [hu i, hu₀ i], rfl⟩
+  refine ⟨g.comp K.mkQL, (g.opNorm_comp_le _).trans ?_, fun u hu => ?_⟩
+  · exact (mul_le_mul hg (K.mkQL.opNorm_le_bound zero_le_one fun x => by
+      simpa using Submodule.Quotient.norm_mk_le K x) (norm_nonneg _) zero_le_one).trans (by norm_num)
+  · rw [ContinuousLinearMap.comp_apply, hmk u hu, hgu₀]
+    congr 1
+    apply le_antisymm
+    · refine le_csInf ⟨‖u₀‖, u₀, hu₀, rfl⟩ ?_
+      rintro _ ⟨v, hv, rfl⟩
+      exact hmk v hv ▸ Submodule.Quotient.norm_mk_le K v
+    · refine le_of_forall_pos_le_add fun ε hε => ?_
+      obtain ⟨m, hm, hmlt⟩ := Submodule.Quotient.norm_mk_lt (K.mkQL u₀) hε
+      obtain ⟨w, hw, hwm⟩ := (Submodule.Quotient.eq K).mp hm
+      have hmem : ‖(w + u₀ : D)‖ ∈ cutoffNorm r :=
+        ⟨w + u₀, fun i => by simp [LinearMap.mem_ker.mp hw, hu₀ i], rfl⟩
+      have hbdd : BddBelow (cutoffNorm r) := ⟨0, fun _ ⟨v, _, hv⟩ => hv ▸ norm_nonneg v⟩
+      have hmeq : ‖(w + u₀ : D)‖ = ‖m‖ := by
+        change ‖(w : E) + u₀‖ = ‖m‖
+        rw [show (w : E) = m - u₀ from hwm, sub_add_cancel]
+      exact (csInf_le hbdd hmem).trans (hmeq ▸ hmlt.le)
